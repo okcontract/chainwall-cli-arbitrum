@@ -16,6 +16,15 @@ pub fn array(a: c.A, items: []const c.Value) !c.Value {
     try v.appendSlice(items);
     return .{ .array = v };
 }
+pub fn parameters(a: c.A, types: []const []const u8) !c.Value {
+    var params = std.json.Array.init(a);
+    for (types) |kind| {
+        var param: std.json.ObjectMap = .empty;
+        try param.put(a, "type", .{ .string = kind });
+        try params.append(.{ .object = param });
+    }
+    return .{ .array = params };
+}
 pub fn uint(a: c.A, v: u256) !c.Value {
     return .{ .string = try a.print("{d}", .{v}) };
 }
@@ -143,9 +152,14 @@ pub fn encode(a: c.A, params: c.Value, values: c.Value) ![]const u8 {
 }
 pub fn calldata(a: c.A, method: c.Value, values: c.Value) ![]const u8 {
     const parsed = try ms.abi.method(a, method);
-    const args = try encode(a, c.field(method, "inputs").?, values);
+    return calldataWithSelector(a, parsed.selector, c.field(method, "inputs").?, values);
+}
+pub fn calldataWithSelector(a: c.A, selector: u32, params: c.Value, values: c.Value) ![]const u8 {
+    const args = try encode(a, params, values);
+    defer a.free(args);
     const buf = try a.alloc(u8, args.len + 4);
-    std.mem.writeInt(u32, buf[0..4], parsed.selector, .big);
+    defer a.free(buf);
+    std.mem.writeInt(u32, buf[0..4], selector, .big);
     @memcpy(buf[4..], args);
     return hex(a, buf);
 }

@@ -3,6 +3,7 @@ const release_version = @import("release_options").version;
 const c = @import("common.zig");
 const contracts = @import("contracts.zig");
 const sync = @import("sync.zig");
+const safe_commands = @import("safe_commands.zig");
 
 pub const Row = [2][]const u8;
 const commands = [_]Row{
@@ -32,6 +33,9 @@ const commands = [_]Row{
     .{ "accounts create|import|inspect", "Deploy and verify managed OKAccounts" },
     .{ "accounts assets|activity ADDRESS", "Read balances, valuations, and execution history" },
     .{ "safes create|import|inspect", "Deploy, import, and inspect guarded Safes" },
+    .{ "safes versions|deployments|deploy|show|deposit", "Discover, deploy, inspect, and fund regular Safes" },
+    .{ "safes owners|threshold|guards|modules|fallback", "Administer Safe owners and extensions" },
+    .{ "safes tx|messages|migrate", "Collect signatures, relay Safe transactions, and migrate" },
     .{ "safes assets|activity ADDRESS", "Read Safe balances, valuations, and execution history" },
     .{ "auth enroll|create|register|inspect", "Enroll and manage passkey AuthAccounts" },
     .{ "users add|remove|contains", "Manage allowed users" },
@@ -276,6 +280,12 @@ pub const Renderer = struct {
 pub fn commandPage(a: c.A, p: []const []const u8) !?Page {
     const name = p[0];
     const verb = if (p.len > 1) p[1] else "";
+    if (safe_commands.find(p)) |match| return .{
+        .usage = try match.verb.usage(a),
+        .options = match.verb.options,
+        .notes = if (match.verb.notes.len == 0) match.verb.description else match.verb.notes,
+    };
+    if (p.len >= 2 and c.eq(u8, name, "safes")) if (try safeGroupPage(a, verb)) |overview| return overview;
     const value: Page = if (c.eq(u8, name, "doctor")) .{
         .usage = &.{"chainwall doctor [--json]"},
         .notes = "Runs local ABI and command-option probes against cast without RPC or signing.\nReports the installed version, tested release, and actionable dependency errors.\nA failed check exits nonzero. Foundry 1.8.6 is the tested release.",
@@ -484,6 +494,16 @@ pub fn commandPage(a: c.A, p: []const []const u8) !?Page {
         };
     };
     return value;
+}
+
+fn safeGroupPage(a: c.A, group: []const u8) !?Page {
+    const prefix = try a.print("safes {s} ", .{group});
+    var usage: std.ArrayList([]const u8) = .empty;
+    for (safe_commands.verbs) |verb| {
+        if (std.mem.startsWith(u8, verb.path, prefix)) try usage.appendSlice(a, try verb.usage(a));
+    }
+    if (usage.items.len == 0) return null;
+    return .{ .usage = usage.items, .notes = "Run a specific verb with --help for its options." };
 }
 
 fn oneUsage(a: c.A, value: []const u8) ![]const []const u8 {

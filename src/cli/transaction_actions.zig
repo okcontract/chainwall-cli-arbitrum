@@ -12,10 +12,11 @@ const string = @import("commitment_codec.zig").string;
 fn bumped(value: u256, percent: u64) !u256 {
     return @max(try std.math.add(u256, value, 1), try std.math.divCeil(u256, try std.math.mul(u256, value, 100 + percent), 100));
 }
-fn replacementGasLimit(estimated: u64, explicit: ?u64, previous: u64) !u64 {
-    const limit = try fees.gasLimit(estimated, explicit);
-    if (explicit != null and limit < previous) return error.ReplacementGasLimitTooLow;
-    return @max(limit, previous);
+fn replacementGasLimit(estimated: u64, explicit: ?u64, previous: u64, maximum: u64) !u64 {
+    const limit = try fees.gasLimit(estimated, explicit, maximum);
+    const previous_allowed = @min(previous, maximum);
+    if (explicit != null and limit < previous_allowed) return error.ReplacementGasLimitTooLow;
+    return @max(limit, previous_allowed);
 }
 fn replace(cast: *Cast, db: Store, tx_hash: []const u8, cancel: bool, bump: u64, out: ?[]const u8, dry: bool) !c.Value {
     if (cast.auth != null) return error.ReplacementRequiresFoundrySigner;
@@ -45,7 +46,7 @@ fn replace(cast: *Cast, db: Store, tx_hash: []const u8, cancel: bool, bump: u64,
     // Estimate the replacement payload without imposing the old gas limit.
     // Arbitrum includes L1 posting costs, even for an empty self-transfer.
     sending.fees.gas_limit = null;
-    if (kind == 2) {
+    const max_gas = if (kind == 2) blk: {
         if (cast.fees.legacy or cast.fees.gas_price != null) return error.ReplacementFeeModelMismatch;
         const minimum_max = try bumped(try c.number(a, try field(tx, "maxFeePerGas")), bump);
         const minimum_tip = try bumped(try c.number(a, try field(tx, "maxPriorityFeePerGas")), bump);
@@ -54,14 +55,16 @@ fn replace(cast: *Cast, db: Store, tx_hash: []const u8, cancel: bool, bump: u64,
         sending.fees.max_fee = cast.fees.max_fee orelse @max(minimum_max, suggested.maximum);
         sending.fees.priority_fee = cast.fees.priority_fee orelse @max(minimum_tip, suggested.priority);
         if (sending.fees.max_fee.? < minimum_max or sending.fees.priority_fee.? < minimum_tip) return error.ReplacementFeeBumpTooSmall;
-    } else {
+        break :blk suggested.max_gas;
+    } else blk: {
         if (cast.fees.max_fee != null or cast.fees.priority_fee != null) return error.ReplacementFeeModelMismatch;
         const minimum = try bumped(try c.number(a, try field(tx, "gasPrice")), bump);
         const suggested = try fees.prices(&remote, .{ .legacy = true });
         sending.fees.gas_price = cast.fees.gas_price orelse @max(minimum, suggested.maximum);
         sending.fees.legacy = true;
         if (sending.fees.gas_price.? < minimum) return error.ReplacementFeeBumpTooSmall;
-    }
+        break :blk suggested.max_gas;
+    };
     try sending.fees.validate();
     const to = if (cancel) c.Value{ .string = actor } else c.field(tx, "to") orelse c.Value.null;
     const data = if (cancel) "0x" else try string(tx, "input");
@@ -82,7 +85,7 @@ fn replace(cast: *Cast, db: Store, tx_hash: []const u8, cancel: bool, bump: u64,
     request = try fees.normalize(&sending, request, actor);
     try sending.fees.overlay(a, &request);
     const estimated = try rpc.integer(a, try remote.one("eth_estimateGas", try abi.array(a, &.{ request, .{ .string = try rpc.quantity(a, remote.block.number) } })));
-    sending.fees.gas_limit = try replacementGasLimit(estimated, cast.fees.gas_limit, if (cancel) 0 else old_limit);
+    sending.fees.gas_limit = try replacementGasLimit(estimated, cast.fees.gas_limit, if (cancel) 0 else old_limit, max_gas);
     try sending.fees.overlay(a, &request);
     // eth_call checks the exact replacement payload without broadcasting. A
     // cancellation or reprice still competes with the original until mined.
@@ -154,11 +157,13 @@ pub fn run(cast: *Cast, dir: []const u8, args: *Args, p: []const []const u8, dry
 }
 
 test "replacement gas estimates include posting costs and validate explicit limits" {
-    try std.testing.expectEqual(@as(u64, 25506), try replacementGasLimit(21255, null, 0));
-    try std.testing.expectError(error.GasLimitBelowEstimate, replacementGasLimit(21255, 21000, 0));
-    try std.testing.expectEqual(@as(u64, 30000), try replacementGasLimit(21255, 30000, 0));
-    try std.testing.expectEqual(@as(u64, 50000), try replacementGasLimit(21255, null, 50000));
-    try std.testing.expectEqual(@as(u64, 72000), try replacementGasLimit(60000, null, 50000));
+    const maximum = 100_000;
+    try std.testing.expectEqual(@as(u64, 25506), try replacementGasLimit(21255, null, 0, maximum));
+    try std.testing.expectError(error.GasLimitBelowEstimate, replacementGasLimit(21255, 21000, 0, maximum));
+    try std.testing.expectEqual(@as(u64, 30000), try replacementGasLimit(21255, 30000, 0, maximum));
+    try std.testing.expectEqual(@as(u64, 50000), try replacementGasLimit(21255, null, 50000, maximum));
+    try std.testing.expectEqual(@as(u64, 72000), try replacementGasLimit(60000, null, 50000, maximum));
+    try std.testing.expectEqual(@as(u64, maximum), try replacementGasLimit(60_000, null, 120_000, maximum));
 }
 
 fn withFinality(cast: *Cast, db: Store, observation: c.Value) !c.Value {

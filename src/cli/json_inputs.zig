@@ -36,6 +36,10 @@ pub fn primary(v: json.Validator, args: Args, cat: contracts.Catalog) !?Binding 
     if (is(p, "operations", "direct direct-sign direct-sign-actor propose")) return try positional(v, p, 2, "operation-document", false, false);
     if (is(p, "operations", "execute simulate publish sign sign-actor export")) return try positional(v, p, 2, "operation-proposal", false, false);
     if (is(p, "operations", "import")) return try positional(v, p, 2, "operation-share", false, false);
+    if (is(p, "safes", "tx")) {
+        if (cli.contains("sign approve simulate execute", at(p, 2))) return try positional(v, p, 3, "safe-intent", false, false);
+        if (c.eq(u8, at(p, 2), "batch")) return try positional(v, p, 4, "safe-batch", false, false);
+    }
     if (is(p, "commitments", "prepare") and cli.contains("contract token interaction", at(p, 2))) return try positional(v, p, 3, try v.a.print("commitment-{s}{s}", .{ p[2], if (c.eq(u8, p[2], "interaction") and peek(args, "source-file") != null) "-source" else "" }), false, false);
     if (is(p, "commitments", "import")) return try positional(v, p, 2, "commitment-export", false, false);
     if (is(p, "policies", "simulate")) return try positional(v, p, 2, "policy-simulation", false, false);
@@ -76,7 +80,13 @@ pub fn option(v: json.Validator, args: Args, cat: contracts.Catalog, key: []cons
         };
         return .{ .name = "constructor-arguments", .rule = try json.abiArguments(v.a, params, false), .option = key, .path = peek(args, key) };
     }
-    const special: ?[]const u8 = if (c.eq(u8, key, "actor-signature-file")) (if (is(p, "commitments", "reveal")) "committer-signature" else "actor-signature") else null;
+    const special: ?[]const u8 = if (c.eq(u8, key, "actor-signature-file"))
+        (if (is(p, "commitments", "reveal")) "committer-signature" else "actor-signature")
+    else if (c.eq(u8, key, "signatures-file") and is(p, "safes", "tx messages")) blk: {
+        const verbs: []const u8 = if (c.eq(u8, p[1], "messages")) "verify" else "simulate execute";
+        if (!cli.contains(verbs, at(p, 2))) return null;
+        break :blk "safe-owner-signatures";
+    } else null;
     const name = special orelse blk: {
         for ([_][2][]const u8{
             .{ "signatures-file", "safe-signatures" },
@@ -112,8 +122,8 @@ pub fn selected(v: json.Validator, args: Args, cat: contracts.Catalog, selector:
         return binding;
     }
     const p = args.positional;
-    const key: []const u8 = if (is(p, "facets", "plan")) "choices-file" else if (is(p, "safes", "import")) "signatures-file" else if (is(p, "upgrade", "deploy")) "constructor-file" else if (is(p, "auth", "recover")) "credential-file" else if (is(p, "commitments", "reveal")) "actor-signature-file" else if (is(p, "interactions", "add update")) "linked-file" else return error.NoJsonInput;
-    return (try option(v, args, cat, key)).?;
+    const key: []const u8 = if (is(p, "facets", "plan")) "choices-file" else if (is(p, "safes", "import messages")) "signatures-file" else if (is(p, "upgrade", "deploy")) "constructor-file" else if (is(p, "auth", "recover")) "credential-file" else if (is(p, "commitments", "reveal")) "actor-signature-file" else if (is(p, "interactions", "add update")) "linked-file" else return error.NoJsonInput;
+    return (try option(v, args, cat, key)) orelse error.NoJsonInput;
 }
 pub fn validateFile(v: *json.Validator, io: std.Io, binding: Binding) !void {
     const path = binding.path orelse return;
@@ -150,6 +160,11 @@ pub fn template(v: json.Validator, rule: c.Value, depth: usize) anyerror!c.Value
     const kind = c.string(c.field(rule, "type") orelse .null) catch "object";
     if (c.eq(u8, kind, "object")) {
         var value: c.Value = .{ .object = .empty };
+        if (c.field(rule, "allOf")) |branches| for (branches.array.items) |branch| {
+            const draft = try template(v, branch, depth + 1);
+            if (draft != .object) continue;
+            for (draft.object.keys(), draft.object.values()) |name, field| try value.object.put(v.a, name, field);
+        };
         if (c.field(rule, "required")) |required| for (required.array.items) |key| {
             const name = try c.string(key);
             const prop = c.field(c.field(rule, "properties") orelse .null, name) orelse continue;

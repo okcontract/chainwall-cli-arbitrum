@@ -7,6 +7,7 @@ const rpc = @import("rpc.zig");
 const Client = @import("contract_client.zig").Client;
 const Args = @import("args.zig").Args;
 const safe_tx = @import("safe_transactions.zig");
+const safe_protocol = @import("safe_protocol.zig");
 const auth = @import("auth_signer.zig");
 const modules = @import("module_execution.zig");
 const zero = "0x0000000000000000000000000000000000000000";
@@ -179,7 +180,7 @@ pub fn run(client: Client, registry: []const u8, args: *Args, file: []const u8, 
     try result.object.put(a, "receipt", receipt);
     if (out) |path| try c.write(cast.io, path, try c.encode(a, result), true);
     if (safe_hash) |hash| {
-        try safe_tx.verifySuccess(a, client.cat, receipt, account, hash);
+        try safe_tx.verifySuccess(a, receipt, try safe_protocol.address(account), try c.number(a, hash), .either);
     }
     if (module) |target| try modules.verify(target, a, receipt, account, try field(payload, "interactionId"), null);
     return result;

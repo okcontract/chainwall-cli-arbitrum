@@ -38,6 +38,7 @@ and encrypted operation proposals.
 6. [Find commands and supply arguments](#6-find-commands-and-supply-arguments)
 7. [Users, groups, and policies](#7-users-groups-and-policies)
 8. [Accounts, Safes, and administrative authority](#8-accounts-safes-and-administrative-authority)
+   - [Use a regular Safe](#use-a-regular-safe)
 9. [Organizations, contracts, and tokens](#9-organizations-contracts-and-tokens)
 10. [Write Lambdascript files](#10-write-lambdascript-files)
 11. [ABIs and offline compilation](#11-abis-and-offline-compilation)
@@ -1336,6 +1337,67 @@ Without preservation, the optional OKModule follows the same single-owner defaul
 `--module`/`--no-module` switches as creation.
 Changes to the configuration or Safe nonce require new signatures.
 `--dry-run` previews the import transaction or signing request.
+
+### Use a regular Safe
+
+For a regular Safe, select its chain and RPC endpoint. You can deploy, inspect,
+fund, and maintain the Safe directly without a Chainwall Registry. For the
+deployment options and release support, see [Regular Safes](CLI.md#regular-safes).
+
+Use `safe` as a shorthand by adding this line to `~/.zshrc` or `~/.bashrc`.
+Enter it at the prompt to use it in the current shell.
+
+```sh
+alias safe='chainwall safes'
+```
+
+In fish, run `alias --save safe 'chainwall safes'`. Try `safe versions` to see
+the supported releases, or `safe show "$SAFE"` to read the Safe's owners,
+threshold, and extensions. Use `safe tx --help` for the transaction commands.
+
+#### Share and simulate a Safe transaction
+
+For a two-of-two Safe, prepare a transfer once. Set `SAFE` and `RECIPIENT` to
+their addresses and select the same chain on every machine.
+
+```sh
+safe tx prepare "$SAFE" "$RECIPIENT" --value 0.01ether --out intent.json
+```
+
+Send `intent.json` as a file attachment in Telegram, WhatsApp, or your team's
+usual chat. Each owner reviews the chain, Safe address, nonce, and
+`safeTransaction` fields, signs the same intent, and sends back their
+signature JSON. This workflow uses your chain's RPC and works without the
+Safe Transaction Service.
+
+```sh
+# Alice runs this on her machine.
+safe tx sign intent.json --account alice --out alice.signature.json
+
+# Bob runs this on his machine.
+safe tx sign intent.json --account bob --out bob.signature.json
+```
+
+Collect enough signatures to meet the Safe's threshold. Put the returned
+objects in one JSON array, for example with `jq`. Set `RELAYER` to the
+address of the wallet that will submit the transaction.
+
+```sh
+jq -s . alice.signature.json bob.signature.json > signatures.json
+safe tx simulate intent.json --signatures-file signatures.json --from "$RELAYER"
+```
+
+Simulation checks the signed call against the current Safe state without the
+relayer's key or a broadcast. It returns the prepared transaction with
+`receipt: null`. Add `--estimate` for a gas and fee breakdown. After reviewing
+the result, submit with the relayer's wallet.
+
+```sh
+safe tx execute intent.json --signatures-file signatures.json --account relayer
+```
+
+If another transaction uses the intent's Safe nonce first, prepare a new intent
+and collect fresh signatures.
 
 ### Capabilities
 
@@ -3564,6 +3626,8 @@ for exact ABI argument types.
 | `chainwall policies get ID` | Read criteria and optional policy program. |
 | `chainwall accounts list` | List Registry-managed accounts. |
 | `chainwall safes list` | List Registry-managed Safes. |
+| `chainwall safes show SAFE` | Read the owners, nonce, and extensions of a regular Safe. |
+| `chainwall safes tx simulate INTENT.json --signatures-file FILE --from ADDRESS` | Simulate a signed Safe transaction from its intended relayer. |
 | `chainwall orgs list` | List organizations. |
 | `chainwall contracts list` | List contract catalog entries. |
 | `chainwall tokens list` | List token catalog entries. |

@@ -603,6 +603,117 @@ Acceptance is separate. To accept the document just reviewed, pass the returned
 published hash explicitly to `terms accept-terms DOCUMENT_HASH`. The command
 resolves its canonical URI onchain and verifies the bytes before signing.
 
+## Regular Safes
+
+These commands work directly with Safe contracts on the selected chain.
+Set an RPC endpoint and use `--chain` to choose the network. The walkthrough
+covers the `safe` shell alias, signature sharing, and simulation. [Use a regular Safe](MANUAL.md#use-a-regular-safe)
+
+```sh
+chainwall safes versions
+chainwall safes deployments --chain arbitrum --safe-version 1.5.0
+chainwall safes deploy --chain arbitrum --owners "$OWNER_A,$OWNER_B" \
+  --threshold 2 --salt 42 --fallback-handler default --dry-run
+chainwall safes show "$SAFE" --chain arbitrum
+chainwall safes deposit "$SAFE" --value 0.1ether --chain arbitrum --account funder
+```
+
+Select a wallet and remove `--dry-run` to deploy. The default is Safe 1.5.0
+with the regular singleton and an empty fallback handler. Use `--safe-variant l2`
+for SafeL2 or `--safe-variant chain-aware` for the official L2 setup library where
+available. `--safe-deployment canonical|eip155|zksync` selects the deployment
+variant.
+
+Use `--chain-specific` for a chain-bound salt on 1.4+ and `--deployment-events`
+for extra factory events on 1.5+. For custom deployments, pass the address and
+runtime hash for each override using `--proxy-factory` with
+`--proxy-factory-code-hash` or `--safe-singleton` with
+`--safe-singleton-code-hash`. Safe 0.1.0 requires both pairs and uses CREATE
+without a salt.
+
+Run `safes versions` for the nine supported releases and their capabilities.
+Transaction guards require 1.3.0 or later, and module guards require 1.5.0.
+`safes show` reports `null` for an unsupported extension and the zero address
+for a supported slot with no contract installed. [Bundled deployment registry](https://github.com/safe-global/safe-deployments/releases/tag/v1.37.67)
+
+### Matching deployments
+
+Set an RPC endpoint for each destination in the profile's `[rpc]` table. The
+CLI checks every chain and predicts the shared address before submitting.
+Matching addresses require Safe 1.3.0 or later and compatible factory,
+singleton, initializer, and address derivation.
+
+```sh
+chainwall safes deploy --chains arbitrum,base --owners "$OWNER_A,$OWNER_B" \
+  --threshold 2 --salt 42 --account deployer --dry-run
+chainwall safes deploy --chain arbitrum --deployment-tx "$DEPLOYMENT_HASH" \
+  --chains base --account deployer --dry-run
+```
+
+Replay starts from a confirmed direct factory call with plain or official
+chain-aware setup and zero setup payment. It reuses the original factory,
+initializer, and salt, including when the factory and singleton are from
+different releases. If deployment stops partway, check `logs show` and resolve
+pending receipts before retrying. A retry skips existing Safes that match the
+requested configuration.
+
+### Prepare, sign, and relay
+
+Run group help for the available verbs and verb help for their options,
+for example `chainwall safes owners --help` and
+`chainwall safes owners add --help`. Changes to owners, threshold, guards,
+modules, fallback, and singleton return the same intent format as
+`safes tx prepare`. Owners can sign and exchange those JSON files, then a
+relayer can simulate and execute the signed transaction. [Signing and simulation walkthrough](MANUAL.md#share-and-simulate-a-safe-transaction)
+
+- `safes tx prepare SAFE TO` accepts optional `--value`, `--data` or
+  `--data-file`, and `--safe-nonce`. Select `--operation delegatecall` for a
+  delegatecall. On 0.1.0 and 1.0.0, `--operation create` takes a zero
+  destination and initialization bytecode.
+- `safes tx batch SAFE CALLS.json` takes an ordered array of calls with `to`,
+  `value` in wei, `data`, and `operation` (0 for call, 1 for delegatecall).
+  Start with `chainwall schemas template safe-batch`.
+- `safes tx cancel SAFE --safe-nonce N` prepares an empty self-call at that nonce.
+  `--nonce` selects the outer relayer nonce and appears in relay previews.
+- `safes tx approve INTENT.json` submits an owner's `approveHash` and returns an
+  `approved` entry. Use a different relayer address for preapproved entries.
+  See the signature array format with `chainwall schemas show safe-owner-signatures`.
+- `--safe-tx-gas` and `--safe-base-gas` are signed gas units. The signed
+  `--safe-gas-price` is the refund per gas in wei or the refund token's
+  smallest unit.
+
+Regular Safe submissions use an EOA. On Safe 1.5.0, use `--auth-profile` with
+`tx sign` or `messages sign` to collect an AuthAccount owner's contract
+signature. Ethereum signed-message transaction signatures are supported from
+1.1.0. Releases before 1.3.0 use an address-only EIP-712 domain.
+
+Preflight bounds gas by the block limit, the active transaction cap, and the
+relayer's balance. Submission uses the checked limit and fees. Use
+`--estimate --from ADDRESS` for outer gas and fees without unlocking a wallet.
+A deployment `--dry-run` can simulate the factory without a sender. Submission
+reserves `--out` before broadcasting and records the receipt before final
+verification. Estimation writes its report after a successful estimate.
+
+### Modules, messages, and migration
+
+`safes modules replace SAFE OLD_MODULE NEW_MODULE` prepares an atomic MultiSend
+change. `safes modules simulate SAFE TO --from MODULE` simulates from the enabled
+module without charging it gas. Add `--return-data` on supported releases to
+read its return bytes. Use `modules execute` when the submitter is the enabled
+module. Contract modules usually submit through their own entry point. Module
+execution on 0.1.0 and 1.0.0 reports `moduleExecutionVerified: false`.
+
+`safes messages hash`, `sign`, and `prepare` take `SAFE HEX` and return the
+digest and typed data, an owner signature, or an intent for on-chain approval.
+`messages verify SAFE HEX` accepts `--signature` for a packed signature or
+`--signatures-file` for an array. Omit both to check on-chain approval. The
+verifier uses a neutral caller. With `--message-hash`, the installed fallback
+handler verifies the bytes32 input via EIP-1271. RPC gas exhaustion returns an
+error. [Safe 1.5.0 compatibility handler](https://github.com/safe-global/safe-smart-account/blob/v1.5.0/contracts/handler/CompatibilityFallbackHandler.sol)
+
+`safes migrate SAFE VERSION` prepares a singleton change. A 1.3.0 migration to
+SafeL2 requires the live and selected Safe nonce to be zero. [SafeToL2Migration](https://github.com/safe-global/safe-smart-account/blob/v1.4.1-3/contracts/libraries/SafeToL2Migration.sol)
+
 ## Account funding and Safe inspection
 
 ```sh

@@ -23,11 +23,8 @@ pub fn word(a: c.A, value: c.Value) !c.Value {
 fn hash(a: c.A, bytes: []const u8) !c.Value {
     return .{ .string = try c.hex(a, ms.bytecode.hash(bytes)) };
 }
-pub fn hashFields(a: c.A, types: []const u8, values: []const c.Value) !c.Value {
-    var params = std.json.Array.init(a);
-    var names = std.mem.tokenizeScalar(u8, types, ' ');
-    while (names.next()) |name| try params.append(try c.parse(a, try c.encode(a, .{ .type = name })));
-    return hash(a, try abi.encode(a, .{ .array = params }, try abi.array(a, values)));
+fn hashFields(a: c.A, types: []const []const u8, values: []const c.Value) !c.Value {
+    return hash(a, try abi.encode(a, try abi.parameters(a, types), try abi.array(a, values)));
 }
 fn address(a: c.A, value: c.Value) !c.Value {
     const text = try c.string(value);
@@ -122,19 +119,43 @@ pub fn commitment(a: c.A, kind: []const u8, value: c.Value, salt: c.Value) !c.Va
     if (c.eq(u8, kind, "interaction")) {
         const bundle = try field(value, "bundle");
         var linked = std.json.Array.init(a);
-        for ((try field(bundle, "linked")).array.items) |item| try linked.append(try hashFields(a, "bytes32 bytes32 bytes32", &.{ try hash(a, "LinkedArtifactHash(bytes32 relation,bytes32 payloadHash)"), try field(item, "relation"), try hash(a, try abi.unhex(a, try string(item, "payload"))) }));
+        for ((try field(bundle, "linked")).array.items) |item| try linked.append(try hashFields(a, &.{ "bytes32", "bytes32", "bytes32" }, &.{
+            try hash(a, "LinkedArtifactHash(bytes32 relation,bytes32 payloadHash)"),
+            try field(item, "relation"),
+            try hash(a, try abi.unhex(a, try string(item, "payload"))),
+        }));
         const flags = try c.number(a, try field(bundle, "flags"));
-        const content = try hashFields(a, "bytes32 bytes32 bytes32 uint256 bytes32", &.{ try hash(a, "InteractionContent(bytes32 id,bytes32 scriptHash,uint256 flags,bytes32 linkedArtifactsHash)"), id, try hash(a, try abi.unhex(a, try string(bundle, "script"))), try abi.uint(a, flags & ~@as(u256, 2)), try hashFields(a, "bytes32[]", &.{.{ .array = linked }}) });
-        const bundle_hash = try hashFields(a, "bytes32 bytes32 bool", &.{ try hash(a, "InteractionBundle(bytes32 contentHash,bool active)"), content, .{ .bool = flags & 2 == 0 } });
-        return hashFields(a, "bytes32 bytes32 bytes32 bytes32 uint256", &.{ try hash(a, "InteractionBundleCommit(bytes32 bundleHash,bytes32 relatedContractsHash,bytes32 salt,uint256 schema)"), bundle_hash, try hashFields(a, "bytes32[]", &.{try field(value, "relatedContracts")}), try word(a, salt), try abi.uint(a, 1) });
+        const content = try hashFields(a, &.{ "bytes32", "bytes32", "bytes32", "uint256", "bytes32" }, &.{
+            try hash(a, "InteractionContent(bytes32 id,bytes32 scriptHash,uint256 flags,bytes32 linkedArtifactsHash)"),
+            id,
+            try hash(a, try abi.unhex(a, try string(bundle, "script"))),
+            try abi.uint(a, flags & ~@as(u256, 2)),
+            try hashFields(a, &.{"bytes32[]"}, &.{.{ .array = linked }}),
+        });
+        const bundle_hash = try hashFields(a, &.{ "bytes32", "bytes32", "bool" }, &.{
+            try hash(a, "InteractionBundle(bytes32 contentHash,bool active)"),
+            content,
+            .{ .bool = flags & 2 == 0 },
+        });
+        return hashFields(a, &.{ "bytes32", "bytes32", "bytes32", "bytes32", "uint256" }, &.{
+            try hash(a, "InteractionBundleCommit(bytes32 bundleHash,bytes32 relatedContractsHash,bytes32 salt,uint256 schema)"),
+            bundle_hash,
+            try hashFields(a, &.{"bytes32[]"}, &.{try field(value, "relatedContracts")}),
+            try word(a, salt),
+            try abi.uint(a, 1),
+        });
     } else if (c.eq(u8, kind, "contract")) {
         domain = "ContractCommit(bytes32 key,bytes32 payloadHash,bytes32 salt,uint256 schema)";
-        payload_hash = try hashFields(a, "bytes32 address bytes32 address bytes32", &.{ id, try field(value, "address"), try field(value, "version"), try field(value, "implementation"), try field(value, "label") });
+        payload_hash = try hashFields(a, &.{ "bytes32", "address", "bytes32", "address", "bytes32" }, &.{
+            id, try field(value, "address"), try field(value, "version"), try field(value, "implementation"), try field(value, "label"),
+        });
     } else if (c.eq(u8, kind, "token")) {
         domain = "TokenCommit(bytes32 key,bytes32 payloadHash,bytes32 salt,uint256 schema)";
-        payload_hash = try hashFields(a, "bytes32 string uint8 address uint8 uint256", &.{ id, try field(value, "symbol"), try field(value, "decimals"), try field(value, "price"), try field(value, "priceFeedDecimals"), try field(value, "flags") });
+        payload_hash = try hashFields(a, &.{ "bytes32", "string", "uint8", "address", "uint8", "uint256" }, &.{
+            id, try field(value, "symbol"), try field(value, "decimals"), try field(value, "price"), try field(value, "priceFeedDecimals"), try field(value, "flags"),
+        });
     } else return error.InvalidCommitmentKind;
-    return hashFields(a, "bytes32 bytes32 bytes32 bytes32 uint256", &.{ try hash(a, domain), id, payload_hash, try word(a, salt), try abi.uint(a, 1) });
+    return hashFields(a, &.{ "bytes32", "bytes32", "bytes32", "bytes32", "uint256" }, &.{ try hash(a, domain), id, payload_hash, try word(a, salt), try abi.uint(a, 1) });
 }
 pub fn methodName(kind: []const u8, verb: []const u8) ![]const u8 {
     const names = [_][7][]const u8{

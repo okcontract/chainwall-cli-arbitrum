@@ -7,7 +7,7 @@ form "Request Access" at [chainwall.org](https://chainwall.org).**
 Native tools for working with Chainwall Registry contracts, authoring interactions,
 and managing accounts on Arbitrum. The toolchain is written in Zig and includes
 a CLI, compiler, and language server. Select Arbitrum explicitly in your profile.
-Bundled factory addresses are provided only for Arbitrum One (chain ID `42161`).
+Bundled Chainwall factory addresses are provided only for Arbitrum One (chain ID `42161`).
 
 | Program | Purpose |
 | --- | --- |
@@ -61,6 +61,7 @@ local probes; this does not replace testing their signing workflows.
 
 - [Changelog](CHANGELOG.md)
 - [CLI manual](MANUAL.md) and [command/developer reference](CLI.md)
+- [Regular Safe walkthrough](MANUAL.md#use-a-regular-safe)
 - [Compiler and library](COMPILER.md)
 - [Language server reference](LSP.md)
 - [Contributing and testing](CONTRIBUTING.md)

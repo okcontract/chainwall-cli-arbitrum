@@ -613,6 +613,94 @@
         }
       ]
     },
+    "safe-address": {"type": "string", "pattern": "^0x[0-9a-fA-F]*$", "minLength": 42, "maxLength": 42},
+    "safe-hash": {"type": "string", "pattern": "^0x[0-9a-fA-F]*$", "minLength": 66, "maxLength": 66},
+    "safe-uint": {
+      "anyOf": [
+        {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        {"type": "string", "pattern": "^[0-9]+$", "maxLength": 78},
+        {"type": "string", "pattern": "^0x[0-9a-fA-F]*$", "minLength": 3, "maxLength": 66}
+      ]
+    },
+    "safe-operation": {
+      "anyOf": [
+        {"type": "integer", "minimum": 0, "maximum": 2},
+        {"type": "string", "pattern": "^0*[0-2]$", "maxLength": 78},
+        {"type": "string", "pattern": "^0x0*[0-2]$", "maxLength": 66}
+      ]
+    },
+    "safe-batch-operation": {
+      "anyOf": [
+        {"type": "integer", "minimum": 0, "maximum": 1},
+        {"type": "string", "pattern": "^0*[0-1]$", "maxLength": 78},
+        {"type": "string", "pattern": "^0x0*[0-1]$", "maxLength": 66}
+      ]
+    },
+    "safe-call": {
+      "type": "object",
+      "properties": {
+        "to": {"$ref": "#/$defs/safe-address"},
+        "value": {"$ref": "#/$defs/safe-uint"},
+        "data": {"type": "string", "pattern": "^0x[0-9a-fA-F]*$"},
+        "operation": {"$ref": "#/$defs/safe-operation"}
+      },
+      "required": ["to", "value", "data", "operation"]
+    },
+    "safe-batch": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "allOf": [
+          {"$ref": "#/$defs/safe-call"},
+          {"properties": {"operation": {"$ref": "#/$defs/safe-batch-operation"}}}
+        ]
+      }
+    },
+    "safe-intent": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "chainId": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "safe": {"$ref": "#/$defs/safe-address"},
+        "safeVersion": {"type": "string"},
+        "singleton": {"$ref": "#/$defs/safe-address"},
+        "proxyCodeHash": {"$ref": "#/$defs/safe-hash"},
+        "singletonCodeHash": {"$ref": "#/$defs/safe-hash"},
+        "safeNonce": {"$ref": "#/$defs/safe-uint"},
+        "transactionHash": {"$ref": "#/$defs/safe-hash"},
+        "safeTransaction": {
+          "allOf": [
+            {"$ref": "#/$defs/safe-call"},
+            {
+              "type": "object",
+              "properties": {
+                "safeTxGas": {"$ref": "#/$defs/safe-uint"},
+                "baseGas": {"$ref": "#/$defs/safe-uint"},
+                "gasPrice": {"$ref": "#/$defs/safe-uint"},
+                "gasToken": {"$ref": "#/$defs/safe-address"},
+                "refundReceiver": {"$ref": "#/$defs/safe-address"}
+              },
+              "required": ["safeTxGas", "baseGas", "gasPrice", "gasToken", "refundReceiver"]
+            }
+          ]
+        }
+      },
+      "required": ["schemaVersion", "chainId", "safe", "safeVersion", "singleton", "proxyCodeHash", "singletonCodeHash", "safeNonce", "transactionHash", "safeTransaction"]
+    },
+    "safe-owner-signatures": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "signer": {"$ref": "#/$defs/safe-address"},
+          "transactionHash": {"$ref": "#/$defs/safe-hash"},
+          "signatureType": {"enum": ["eoa", "eth-sign", "contract", "approved"]},
+          "signature": {"anyOf": [{"type": "null"}, {"type": "string", "pattern": "^0x[0-9a-fA-F]*$"}]}
+        },
+        "required": ["signer", "transactionHash"]
+      }
+    },
     "safe-signatures": {
       "type": "array",
       "items": {
