@@ -675,6 +675,16 @@ relayer can simulate and execute the signed transaction. [Signing and simulation
   Start with `chainwall schemas template safe-batch`.
 - `safes tx cancel SAFE --safe-nonce N` prepares an empty self-call at that nonce.
   `--nonce` selects the outer relayer nonce and appears in relay previews.
+- `safes tx review INTENT.json` shows the calls, native value, refund terms,
+  and transaction hash checked against the Safe. It needs an RPC endpoint
+  and works before anyone signs. Use `--json` or `--out review.json` for the
+  full report. Use `--abi ADDRESS=FILE` for a target's local ABI. The review
+  expands up to 256 calls in a recognized top-level MultiSend batch. It shows
+  the helper release and the effective destination of each call. For larger
+  batches or unknown helpers, the JSON includes the entire signed payload.
+- `safes tx sign` and `safes tx approve` display the review before using the
+  wallet in text mode. Pass `--expect-hash HASH` to bind either command to
+  your earlier review. Machine-readable signature files keep their usual format.
 - `safes tx approve INTENT.json` submits an owner's `approveHash` and returns an
   `approved` entry. Use a different relayer address for preapproved entries.
   See the signature array format with `chainwall schemas show safe-owner-signatures`.

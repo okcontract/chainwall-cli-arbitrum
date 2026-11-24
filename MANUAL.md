@@ -1365,22 +1365,45 @@ safe tx prepare "$SAFE" "$RECIPIENT" --value 0.01ether --out intent.json
 ```
 
 Send `intent.json` as a file attachment in Telegram, WhatsApp, or your team's
-usual chat. Each owner reviews the chain, Safe address, nonce, and
-`safeTransaction` fields, signs the same intent, and sends back their
-signature JSON. This workflow uses your chain's RPC and works without the
-Safe Transaction Service.
+usual chat. Each owner can check it with their own RPC before connecting a wallet.
 
 ```sh
-# Alice runs this on her machine.
-safe tx sign intent.json --account alice --out alice.signature.json
+safe tx review intent.json --out review.json
+```
 
-# Bob runs this on his machine.
-safe tx sign intent.json --account bob --out bob.signature.json
+Check the recipient against your payment instructions and the value against
+the intended `0.01` (`10000000000000000` wei). Check the chain, Safe address,
+nonce, and refund. Compare the **transaction hash** with the other owners.
+The CLI computes it from the signed fields and checks it against the Safe at
+the displayed block. On Safe releases before 1.3.0, compare the chain separately
+because the signature omits the chain ID.
+
+For a contract call, inspect the method and its arguments. A token approval
+can grant a spender access to funds without moving any tokens today. An
+official MultiSend batch lists its calls in execution order. For a custom
+contract, supply an ABI you trust for that address, for example
+`safe tx review intent.json --abi "$VAULT=vault-abi.json"`. Use `--json` for
+the full calldata. A decoded method describes the request. Execution also
+depends on the target's code and state.
+
+Each owner signs with the hash from **their own** review and sends back their
+signature file. The CLI stops if the intent changes to a different hash.
+
+```sh
+# Alice runs this on her machine after checking her review.
+safe tx sign intent.json --account alice \
+  --expect-hash "$(jq -r .transactionHash review.json)" --out alice.signature.json
+
+# Bob runs the review and signs on his machine.
+safe tx review intent.json --out bob.review.json
+safe tx sign intent.json --account bob \
+  --expect-hash "$(jq -r .transactionHash bob.review.json)" --out bob.signature.json
 ```
 
 Collect enough signatures to meet the Safe's threshold. Put the returned
 objects in one JSON array, for example with `jq`. Set `RELAYER` to the
-address of the wallet that will submit the transaction.
+address of the wallet that will submit the transaction. The owners and relayer
+can complete this exchange without the Safe Transaction Service.
 
 ```sh
 jq -s . alice.signature.json bob.signature.json > signatures.json

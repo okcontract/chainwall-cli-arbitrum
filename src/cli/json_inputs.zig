@@ -37,7 +37,7 @@ pub fn primary(v: json.Validator, args: Args, cat: contracts.Catalog) !?Binding 
     if (is(p, "operations", "execute simulate publish sign sign-actor export")) return try positional(v, p, 2, "operation-proposal", false, false);
     if (is(p, "operations", "import")) return try positional(v, p, 2, "operation-share", false, false);
     if (is(p, "safes", "tx")) {
-        if (cli.contains("sign approve simulate execute", at(p, 2))) return try positional(v, p, 3, "safe-intent", false, false);
+        if (cli.contains("review sign approve simulate execute", at(p, 2))) return try positional(v, p, 3, "safe-intent", false, false);
         if (c.eq(u8, at(p, 2), "batch")) return try positional(v, p, 4, "safe-batch", false, false);
     }
     if (is(p, "commitments", "prepare") and cli.contains("contract token interaction", at(p, 2))) return try positional(v, p, 3, try v.a.print("commitment-{s}{s}", .{ p[2], if (c.eq(u8, p[2], "interaction") and peek(args, "source-file") != null) "-source" else "" }), false, false);

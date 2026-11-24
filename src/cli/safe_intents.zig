@@ -412,26 +412,39 @@ pub fn submit(cast: *Cast, report: *Report, tx: c.Value) !c.Value {
     return receipt;
 }
 
-pub const Action = enum { sign, approve, simulate, execute };
+const review = @import("safe_review.zig");
+const decode = @import("transaction_decode.zig");
+pub const Action = enum { review, sign, approve, simulate, execute };
+pub const ActionResult = union(enum) { review: review.Review, document: c.Value };
 
-pub fn run(cast: *Cast, args: *Args, action: Action, path: []const u8, dry: bool, report: *Report) !c.Value {
+pub fn run(cast: *Cast, args: *Args, action: Action, path: []const u8, dry: bool, report: *Report, human: bool) !ActionResult {
     const a = cast.a;
     const signatures_file = if (action == .simulate or action == .execute) args.get("signatures-file") orelse return error.SafeSignaturesFileRequired else null;
+    const owner_action = action == .sign or action == .approve;
+    const expected_hash = if (owner_action) args.get("expect-hash") else null;
+    const abis = if (action == .review or owner_action) try decode.localAbis(a, cast.io, args) else decode.Abis.empty;
     try args.finish();
-    if (action != .sign) try requireDirectRelay(cast);
+    if (action != .sign and action != .review) try requireDirectRelay(cast);
     const intent = try Intent.read(a, try c.parse(a, try c.read(a, cast.io, path)));
     if (intent.chain != cast.chain) return error.SafeChainMismatch;
-    const preview = dry or action == .simulate;
+    const tx_hash = try intent.hash(a);
+    if (expected_hash) |raw| if (try p.digest(raw) != tx_hash) return error.SafeReviewHashMismatch;
+    const preview = dry or action == .simulate or action == .review;
     if (!preview and cast.block != null) return error.TransactionRequiresLatestBlock;
     var remote: p.Remote = undefined;
     try remote.open(cast);
     defer remote.deinit();
     const account = try p.Account.read(&remote, intent.safe);
     try intent.check(&remote, account, action == .execute or action == .simulate);
-    const tx_hash = try intent.hash(a);
-    if (action == .sign) {
+    if (action == .review or (owner_action and human)) {
+        const verified = try review.build(&remote, account, intent, tx_hash, abis);
         try remote.canonical();
-        return sign(cast, account, try intent.typedData(a), tx_hash, dry);
+        if (action == .review) return .{ .review = verified };
+        try std.Io.File.stderr().writeStreamingAll(cast.io, try verified.text(a));
+    }
+    if (action == .sign) {
+        if (!human) try remote.canonical();
+        return .{ .document = try sign(cast, account, try intent.typedData(a), tx_hash, dry) };
     }
     const sender = try signer(cast, preview);
     if (action == .approve) {
@@ -446,13 +459,13 @@ pub fn run(cast: *Cast, args: *Args, action: Action, path: []const u8, dry: bool
             if (!try approved(&remote, intent.safe, sender, tx_hash)) return error.SafeHashNotApproved;
             try remote.canonical();
         }
-        return c.parse(a, try c.encode(a, .{
+        return .{ .document = try c.parse(a, try c.encode(a, .{
             .signer = try p.addressText(a, sender),
             .signatureType = "approved",
             .transactionHash = try c.hex(a, tx_hash),
             .transaction = tx,
             .receipt = receipt,
-        }));
+        })) };
     }
     const signatures_hex = try pack(&remote, account, try c.parse(a, try c.read(a, cast.io, signatures_file.?)), tx_hash, sender);
     var values_ = try intent.values(a);
@@ -463,7 +476,7 @@ pub fn run(cast: *Cast, args: *Args, action: Action, path: []const u8, dry: bool
     try remote.canonical();
     const receipt = if (preview) c.Value.null else try submit(cast, report, tx);
     if (!preview) try verifyReceipt(a, intent.version, intent.safe, tx_hash, receipt);
-    return c.parse(a, try c.encode(a, .{ .transactionHash = try c.hex(a, tx_hash), .safeNonce = try abi.uint(a, intent.nonce), .transaction = tx, .receipt = receipt }));
+    return .{ .document = try c.parse(a, try c.encode(a, .{ .transactionHash = try c.hex(a, tx_hash), .safeNonce = try abi.uint(a, intent.nonce), .transaction = tx, .receipt = receipt })) };
 }
 
 fn verifyReceipt(a: c.A, version: p.Version, safe: p.Address, expected: u256, receipt: c.Value) !void {

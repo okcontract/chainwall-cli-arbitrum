@@ -913,3 +913,76 @@ test "submitted transaction links appear once per hash including repriced replac
         try std.testing.expectEqual(replies.items.len, server.requests);
     }
 }
+
+test "independent owners review actual Safe fields and pin the hash before signing" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try tmp.dir.realPathFileAlloc(std.testing.io, ".", a);
+    const file = try a.print("{s}/intent.json", .{dir});
+    const saved = try a.print("{s}/review.json", .{dir});
+    // Independently computed from the two ABI-encoded EIP-712 hashes.
+    const digest = "0xa3d6a89a6d8a43435b9aaabfdde48b585779a2f0e06fd502b315fa6efcb33633";
+    const zero = "0x0000000000000000000000000000000000000000";
+    const doc = .{
+        .schemaVersion = 1,
+        .safe = safe,
+        .safeVersion = "1.5.0",
+        .chainId = 42161,
+        .singleton = factory,
+        .proxyCodeHash = "0x07ad118d6cc8642c86c03827f276d8b791a65e5c99a3845faf186be720a1455d",
+        .singletonCodeHash = "0x309c67890bde4c575dc23d2cc3b5c3a3d599e312e980e9b61b5bc8f3cd87c8bb",
+        .safeNonce = 7,
+        .transactionHash = digest,
+        .safeTransaction = .{ .to = actor, .value = "10000000000000000", .data = "0x", .operation = 0, .safeTxGas = 0, .baseGas = 0, .gasPrice = 0, .gasToken = zero, .refundReceiver = zero },
+        .threshold = 9,
+        .typedData = .{ .message = .{ .to = module_address, .value = "123456" } },
+    };
+    try c.write(std.testing.io, file, try c.encode(a, doc), false);
+    const state = try safeStateReplies(a, "1.5.0", 6);
+    var hash_response = try reply(a, .{ .string = digest });
+    hash_response.request_contains = "0xd8d11f78"; // getTransactionHash
+    const replies = state ++ [_]mock.Reply{ hash_response, try reply(a, try c.parse(a, block)) };
+    for ([_]bool{ false, true }) |signing| {
+        var server = try mock.Server.init(std.testing.io, &replies);
+        defer server.deinit();
+        var serving = try std.testing.io.concurrent(mock.Server.serve, .{&server});
+        defer _ = serving.cancel(std.testing.io) catch {};
+        const argv: []const []const u8 = if (signing)
+            &.{ "safes", "tx", "sign", file, "--from", actor, "--dry-run", "--expect-hash", digest }
+        else
+            &.{ "safes", "tx", "review", file, "--out", saved, "--block", "100" };
+        const output = try runWithFormat(a, dir, try server.url(a), "arbitrum", argv, .current, false);
+        try success(output);
+        const review_text = if (signing) output.stderr else output.stdout;
+        for ([_][]const u8{ "1 of 1 owners", "future nonce", actor, "0.01", digest }) |expected| {
+            try std.testing.expect(std.mem.indexOf(u8, review_text, expected) != null);
+        }
+        try std.testing.expect(std.mem.indexOf(u8, review_text, module_address) == null);
+        if (signing) {
+            const preview = try c.parse(a, output.stdout);
+            try std.testing.expectEqualStrings(digest, try c.string(c.field(preview, "transactionHash").?));
+        }
+        try serving.await(std.testing.io);
+    }
+    const report = try c.parse(a, try c.read(a, std.testing.io, saved));
+    try std.testing.expectEqualStrings(digest, try c.string(c.field(report, "transactionHash").?));
+    const call = c.field(report, "call").?;
+    try std.testing.expectEqualStrings("10000000000000000", try c.string(c.field(call, "valueWei").?));
+    const mismatch = state ++ [_]mock.Reply{try reply(a, .{ .string = hash })};
+    var server = try mock.Server.init(std.testing.io, &mismatch);
+    defer server.deinit();
+    var serving = try std.testing.io.concurrent(mock.Server.serve, .{&server});
+    defer _ = serving.cancel(std.testing.io) catch {};
+    const failed = try run(a, dir, try server.url(a), &.{ "safes", "tx", "review", file });
+    try std.testing.expect(failed.term == .exited and failed.term.exited != 0);
+    try std.testing.expectEqualStrings("SafeTransactionMismatch", try c.string(c.field(c.field(try c.parse(a, failed.stderr), "error").?, "code").?));
+    try serving.await(std.testing.io);
+    for ([_][]const u8{ "sign", "approve" }) |verb| {
+        const rejected = try run(a, dir, "http://127.0.0.1:1", &.{ "safes", "tx", verb, file, "--expect-hash", hash });
+        try std.testing.expect(rejected.term == .exited and rejected.term.exited != 0);
+        try std.testing.expectEqualStrings("SafeReviewHashMismatch", try c.string(c.field(c.field(try c.parse(a, rejected.stderr), "error").?, "code").?));
+    }
+}

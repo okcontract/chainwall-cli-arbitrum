@@ -24,6 +24,7 @@ const completions = @import("completions.zig");
 const completion_session = @import("completion_session.zig");
 const json_schema = @import("json_schema.zig");
 const json_inputs = @import("json_inputs.zig");
+const safe_intents = @import("safe_intents.zig");
 const safe_actions = @import("safe_actions.zig");
 const safe_commands = @import("safe_commands.zig");
 
@@ -210,14 +211,29 @@ const App = struct {
         try display.printJson(app.io, encoded, try app.colorEnabled());
     }
     fn safeCommand(app: *App, command: safe_actions.Command) !void {
-        var out: @import("safe_intents.zig").Report = .{ .path = app.args.get("out") };
+        var out: safe_intents.Report = .{ .path = app.args.get("out") };
         const operands = try app.a.dupe([]const u8, app.args.positional[2..]);
+        if (command == .tx and operands.len == 2) {
+            if (std.meta.stringToEnum(safe_intents.Action, operands[0])) |action| {
+                const outcome = try safe_intents.run(&app.cast, &app.args, action, operands[1], app.dry, &out, !app.json);
+                switch (outcome) {
+                    .review => |review| {
+                        if (app.json or out.path != null) {
+                            const encoded = try std.json.Stringify.valueAlloc(app.a, review, .{ .whitespace = .indent_2, .escape_unicode = true, .emit_null_optional_fields = false });
+                            if (out.path) |path| try c.write(app.io, path, encoded, false);
+                            if (app.json) return app.outputEncoded(encoded);
+                        }
+                        return c.print(app.io, "{s}", .{try review.text(app.a)});
+                    },
+                    .document => |doc| return app.safeDocument(&out, doc),
+                }
+            }
+        }
         if (command == .versions or command == .deployments or command == .deploy) {
             if (operands.len != 0) return error.WrongArgumentCount;
         } else {
             const address_index: usize = if (command == .show or command == .deposit or command == .migrate) 0 else 1;
-            const uses_intent_file = command == .tx and operands.len > 0 and @import("schema.zig").contains("sign approve simulate execute", operands[0]);
-            if (!uses_intent_file and operands.len > address_index) {
+            if (operands.len > address_index) {
                 operands[address_index] = try app.reference("safes", operands[address_index], true);
                 const last_is_address = switch (command) {
                     .owners, .modules, .guards, .fallback => true,
@@ -249,8 +265,11 @@ const App = struct {
             .deploy => try @import("safe_deploy.zig").run(&app.cast, &app.args, .{ .config = app.profile, .directory = app.dir, .name = app.profile_name }, app.dry, app.estimate, &out),
             else => try safe_actions.run(&app.cast, &app.args, command, operands, app.dry, &out),
         };
-        const encoded = try app.encodePrepared(report);
-        try out.write(&app.cast, report);
+        return app.safeDocument(&out, report);
+    }
+    fn safeDocument(app: *App, out: *safe_intents.Report, doc: c.Value) !void {
+        const encoded = try app.encodePrepared(doc);
+        try out.write(&app.cast, doc);
         return app.outputEncoded(encoded);
     }
     fn logsCommand(app: *App, p: []const []const u8) !void {
@@ -1850,6 +1869,7 @@ fn errorMessage(err: anyerror) ?[]const u8 {
         error.SafeDeploymentConfigurationMismatch => "The deployed address has a different singleton, owner order, threshold, or extension configuration.",
         error.UnsupportedSafeMultichainDeployment => "Matching deployments require Safe 1.3.0 or later and a chain-independent salt.",
         error.UnsupportedSafeReplay => "Replay requires a supported direct Safe factory call and its original plain or chain-aware initializer.",
+        error.SafeReviewHashMismatch => "The intent differs from the hash you reviewed. Run safes tx review and compare the chain, Safe address, and hash with the other owners.",
         error.SafeNonceMismatch => "The intent's Safe nonce is stale or is ahead of the executable nonce. Inspect safes show for the current nonce.",
         error.SafeMigrationRequiresZeroNonce => "The Safe 1.3.0 L2 migration must be the first Safe transaction, at nonce zero.",
         error.AuthProtocolCallCannotCarryValue => "AuthAccount protocol calls carry zero native value. Select an EOA signer to send value.",

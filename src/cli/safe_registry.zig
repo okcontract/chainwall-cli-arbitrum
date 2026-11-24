@@ -46,6 +46,7 @@ pub const Contract = struct {
 
 pub const Singleton = struct { variant: Variant, l2: bool };
 pub const FactoryDeployment = struct { version: p.Version, variant: Variant };
+pub const MultiSend = struct { version: p.Version, call_only: bool };
 
 pub const Registry = struct {
     a: c.A,
@@ -104,6 +105,17 @@ pub const Registry = struct {
                     .variant = variant,
                 };
             }
+        }
+        return null;
+    }
+
+    pub fn identifyMultiSend(registry: Registry, chain: u64, address: p.Address, runtime_hash: u256) !?MultiSend {
+        for ([_]Role{ .multi_send, .multi_send_call_only }) |role| {
+            for (std.enums.values(p.Version)) |version| for (variants) |variant| {
+                const contract = try registry.find(role, version, chain, variant) orelse continue;
+                if (contract.address == address and contract.code_hash == runtime_hash)
+                    return .{ .version = version, .call_only = role == .multi_send_call_only };
+            };
         }
         return null;
     }

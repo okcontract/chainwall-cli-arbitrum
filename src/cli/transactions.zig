@@ -224,17 +224,7 @@ pub fn run(cast: *Cast, cat: contracts.Catalog, explorer: @import("explorer.zig"
     if (cast.block != null) return error.TransactionHashSelectsBlock;
     const a = cast.a;
     var ctx: Context = .{ .cast = cast, .cat = cat, .explorer = explorer, .metadata = .{ .a = a }, .warnings = std.json.Array.init(a), .chain_name = chain_name };
-    for (args.options) |*option| if (c.eq(u8, option.key, "abi") and !option.used) {
-        option.used = true;
-        const at = std.mem.indexOfScalar(u8, option.value, '=') orelse return error.AbiRequiresTargetAndFile;
-        const address = try std.ascii.allocLowerString(a, option.value[0..at]);
-        try c.address(address);
-        if (ctx.abis.contains(address)) return error.DuplicateAbiTarget;
-        const file = try @import("json_schema.zig").read(a, cast.io, "abi-document", option.value[at + 1 ..]);
-        const value = c.field(file, "abi") orelse file;
-        try decode.validate(a, value);
-        try ctx.abis.put(a, address, value);
-    };
+    ctx.abis = try decode.localAbis(a, cast.io, args);
     if (args.flag("offline")) {
         ctx.explorer.api_key = null;
         ctx.explorer.refresh = false;

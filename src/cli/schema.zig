@@ -176,6 +176,7 @@ pub const options = [_]Option{
     .{ .name = "guard-type", .argument = .choice, .choices = "transaction module" },
     .{ .name = "helper", .argument = .text },
     .{ .name = "helper-code-hash", .argument = .text },
+    .{ .name = "expect-hash", .argument = .text },
     .{ .name = "safe-nonce", .argument = .text },
     .{ .name = "safe-tx-gas", .argument = .text },
     .{ .name = "safe-base-gas", .argument = .text },

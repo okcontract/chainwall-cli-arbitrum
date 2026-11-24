@@ -20,22 +20,7 @@ fn number(args: *Args, key: []const u8, default: []const u8) !u64 {
 fn optionalNumber(a: c.A, value: ?u64) !c.Value {
     return if (value) |n| .{ .number_string = try a.print("{d}", .{n}) } else .null;
 }
-fn decimals(a: c.A, amount: u256, places: usize) ![]const u8 {
-    if (places > 255) return error.InvalidDecimals;
-    const digits = try a.print("{d}", .{amount});
-    if (places == 0) return digits;
-    var out: std.Io.Writer.Allocating = .init(a);
-    if (digits.len > places) try out.writer.print("{s}.{s}", .{ digits[0 .. digits.len - places], digits[digits.len - places ..] }) else {
-        try out.writer.writeAll("0.");
-        try out.writer.splatByteAll('0', places - digits.len);
-        try out.writer.writeAll(digits);
-    }
-    const text = out.written();
-    var end = text.len;
-    while (end > 0 and text[end - 1] == '0') end -= 1;
-    if (text[end - 1] == '.') end -= 1;
-    return text[0..end];
-}
+const decimals = @import("amounts.zig").formatUnits;
 fn failure(remote: *rpc.Rpc, err: anyerror) !c.Value {
     if (err == error.OutOfMemory) return err;
     return c.parse(remote.a, try c.encode(remote.a, .{ .code = @errorName(err), .rpcError = remote.last_error }));

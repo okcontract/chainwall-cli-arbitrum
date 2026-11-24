@@ -96,9 +96,18 @@ pub const Context = struct {
                 return ctx.files(false);
             }
             const entries = session.entries(ctx.a, ctx.io, try ctx.selection()) catch return;
-            for (entries) |entry| if (schema.contains("contracts tokens", entry.kind) and entry.org != null and entry.name != null) {
-                try ctx.add(try ctx.a.print("{s}/{s}=", .{ entry.org.?, entry.name.? }), "Target ABI file");
-            };
+            const path = ctx.positional.items;
+            const needs_address = path.len > 0 and schema.contains("safes transactions", path[0]);
+            for (entries) |entry| {
+                if (!schema.contains("contracts tokens", entry.kind)) continue;
+                if (needs_address) {
+                    const address = entry.address orelse continue;
+                    c.address(address) catch continue;
+                    try ctx.add(try ctx.a.print("{s}=", .{address}), entry.label);
+                } else if (entry.org != null and entry.name != null) {
+                    try ctx.add(try ctx.a.print("{s}/{s}=", .{ entry.org.?, entry.name.? }), "Target ABI file");
+                }
+            }
             return;
         }
         if (c.eq(u8, name, "id")) return ctx.entities("interactions", "bytes32");
@@ -228,7 +237,7 @@ pub const Context = struct {
         if (@import("safe_actions.zig").command(p)) |safe_command| {
             if (p.len == 2 and (safe_command == .show or safe_command == .deposit or safe_command == .migrate)) return ctx.entities("safes", "address");
             if (p.len == 3 and safe_command == .migrate) return ctx.words(schema.option("safe-version").choices, "Safe version");
-            if (p.len == 3 and safe_command == .tx and schema.contains("sign approve simulate execute", p[2])) return ctx.files(false);
+            if (p.len == 3 and safe_command == .tx and schema.contains("review sign approve simulate execute", p[2])) return ctx.files(false);
             if (p.len == 3 and schema.contains("owners threshold guards modules fallback tx messages", p[1])) return ctx.entities("safes", "address");
             if (p.len == 4 and safe_command == .tx and c.eq(u8, p[2], "batch")) return ctx.files(false);
             if (p.len >= 4 and (schema.contains("owners guards modules fallback", p[1]) or (safe_command == .tx and c.eq(u8, p[2], "prepare")))) return ctx.entities(null, "address");

@@ -117,6 +117,8 @@ const file_options = [_]Row{
 };
 const select_input_option: Row = .{ "--edit-input OPTION", "Select the JSON input to inspect or edit" };
 const signatures_option: Row = .{ "--signatures-file FILE", "JSON array of Safe owner signatures" };
+const abi_option: Row = .{ "--abi ADDRESS=FILE", "Decode calls to this address with a local ABI (repeatable)" };
+const reviewed_hash_option: Row = .{ "--expect-hash HASH", "Require the Safe transaction hash you independently reviewed" };
 const required_signatures: Required = .{ .key = "signatures-file", .argument = "SIGNATURES.json", .missing = error.SafeSignaturesFileRequired };
 const threshold_option: Row = .{ "--threshold N", "Set the required owner signatures after this change" };
 const guard_option: Row = .{ "--guard-type transaction|module", "Transaction guards require 1.3+. Module guards require 1.5+." };
@@ -197,8 +199,9 @@ pub const verbs = [_]Verb{
     .{ .path = "safes tx prepare", .description = "Prepare a Safe transaction intent", .operands = &.{ "SAFE", "TO" }, .options = &(call_options ++ intent_options) },
     .{ .path = "safes tx batch", .description = "Prepare an atomic batch of Safe calls", .operands = &.{ "SAFE", "CALLS.json" }, .options = &(file_options ++ helper_options ++ intent_options) },
     .{ .path = "safes tx cancel", .description = "Prepare a no-op at a Safe nonce", .operands = &.{"SAFE"}, .options = &intent_options },
-    .{ .path = "safes tx sign", .description = "Sign a Safe intent as an owner", .operands = &.{"INTENT.json"}, .options = &(file_options ++ signing_options) },
-    .{ .path = "safes tx approve", .description = "Approve a Safe transaction hash on chain", .operands = &.{"INTENT.json"}, .options = &(file_options ++ submission_options), .estimate = true },
+    .{ .path = "safes tx review", .description = "Read what a Safe intent asks its owners to sign and verify its hash against the Safe", .operands = &.{"INTENT.json"}, .options = &([_]Row{abi_option} ++ file_options ++ read_options) },
+    .{ .path = "safes tx sign", .description = "Sign a Safe intent as an owner", .operands = &.{"INTENT.json"}, .options = &([_]Row{ abi_option, reviewed_hash_option } ++ file_options ++ signing_options) },
+    .{ .path = "safes tx approve", .description = "Approve a Safe transaction hash on chain", .operands = &.{"INTENT.json"}, .options = &([_]Row{ abi_option, reviewed_hash_option } ++ file_options ++ submission_options), .estimate = true },
     .{
         .path = "safes tx simulate",
         .description = "Simulate a signed Safe transaction",

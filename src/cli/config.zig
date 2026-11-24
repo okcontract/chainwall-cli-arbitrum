@@ -179,10 +179,16 @@ fn applyDelta(current: *Profile, a: c.A, key: []const u8, before: ?[]const u8, a
 }
 /// Configuration interchange uses exact JSON integers across all supported tools.
 pub const max_chain_id: u64 = 9007199254740991;
+const chain_names = [_][]const u8{ "ethereum", "mainnet", "base", "arbitrum", "optimism", "polygon", "bsc", "avalanche", "gnosis", "sepolia", "base-sepolia", "anvil", "localhost" };
+const chain_ids = [_]u64{ 1, 1, 8453, 42161, 10, 137, 56, 43114, 100, 11155111, 84532, 31337, 31337 };
+
+pub fn chainName(id: u64) ?[]const u8 {
+    for (chain_names, chain_ids) |name, number| if (id == number) return name;
+    return null;
+}
+
 pub fn chainId(value: []const u8) !u64 {
-    const names = [_][]const u8{ "ethereum", "mainnet", "base", "arbitrum", "optimism", "polygon", "bsc", "avalanche", "gnosis", "sepolia", "base-sepolia", "anvil", "localhost" };
-    const ids = [_]u64{ 1, 1, 8453, 42161, 10, 137, 56, 43114, 100, 11155111, 84532, 31337, 31337 };
-    for (names, ids) |name, number| if (c.eq(u8, value, name)) return number;
+    for (chain_names, chain_ids) |name, number| if (c.eq(u8, value, name)) return number;
     const number = std.fmt.parseInt(u64, value, 10) catch return error.UnknownChainUseNumericId;
     if (number == 0 or number > max_chain_id) return error.InvalidChainId;
     return number;

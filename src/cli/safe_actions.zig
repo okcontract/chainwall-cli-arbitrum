@@ -43,12 +43,6 @@ pub fn deployments(cast: *const Cast, args: *Args) !c.Value {
 }
 
 pub fn run(cast: *Cast, args: *Args, category: Command, pos: []const []const u8, dry: bool, report: *intents.Report) !c.Value {
-    if (category == .tx and pos.len > 0) {
-        if (std.meta.stringToEnum(intents.Action, pos[0])) |action| {
-            if (pos.len != 2) return error.WrongArgumentCount;
-            return intents.run(cast, args, action, pos[1], dry, report);
-        }
-    }
     const reads_safe = category == .show or category == .deposit or category == .migrate;
     const address_index: usize = if (reads_safe) 0 else 1;
     if (pos.len <= address_index) return error.WrongArgumentCount;
@@ -148,19 +142,19 @@ fn owners(remote: *p.Remote, account: p.Account, args: *Args, verb: []const u8, 
             if (account.hasOwner(owner)) return error.DuplicateSafeMember;
             const selected = if (args.get("threshold")) |raw| try c.word(raw) else account.threshold;
             try p.threshold(selected, account.owners.len + 1);
-            break :blk try selfCall(a, account, .{ .name = "addOwnerWithThreshold", .inputs = &.{ "address", "uint256" } }, &.{ owner_value, try abi.uint(a, selected) });
+            break :blk try selfCall(a, account, p.add_owner, &.{ owner_value, try abi.uint(a, selected) });
         },
         .remove => blk: {
             const previous = try p.predecessor(account.owners, owner);
             const selected = if (args.get("threshold")) |raw| try c.word(raw) else account.threshold;
             try p.threshold(selected, account.owners.len - 1);
-            break :blk try selfCall(a, account, .{ .name = "removeOwner", .inputs = &.{ "address", "address", "uint256" } }, &.{ try p.addr(a, previous), owner_value, try abi.uint(a, selected) });
+            break :blk try selfCall(a, account, p.remove_owner, &.{ try p.addr(a, previous), owner_value, try abi.uint(a, selected) });
         },
         .swap => blk: {
             const previous = try p.predecessor(account.owners, owner);
             const replacement = try p.member(try p.address(rest[1]), reserved_new_owner);
             if (account.hasOwner(replacement)) return error.DuplicateSafeMember;
-            break :blk try selfCall(a, account, .{ .name = "swapOwner", .inputs = &.{ "address", "address", "address" } }, &.{ try p.addr(a, previous), owner_value, try p.addr(a, replacement) });
+            break :blk try selfCall(a, account, p.swap_owner, &.{ try p.addr(a, previous), owner_value, try p.addr(a, replacement) });
         },
         .list => unreachable,
     };
@@ -181,7 +175,7 @@ fn threshold(remote: *p.Remote, account: p.Account, args: *Args, verb: []const u
     if (rest.len != 1) return error.WrongArgumentCount;
     const value = try c.word(rest[0]);
     try p.threshold(value, account.owners.len);
-    const result = try intents.Intent.prepare(remote, account, args, try selfCall(a, account, .{ .name = "changeThreshold", .inputs = &.{"uint256"} }, &.{try abi.uint(a, value)}));
+    const result = try intents.Intent.prepare(remote, account, args, try selfCall(a, account, p.change_threshold, &.{try abi.uint(a, value)}));
     try remote.canonical();
     return result;
 }
@@ -204,7 +198,7 @@ fn extensions(remote: *p.Remote, account: p.Account, args: *Args, category: Comm
     if (rest.len != @as(usize, if (set) 1 else 0)) return error.WrongArgumentCount;
     const guard = if (!fallback) std.meta.stringToEnum(enum { transaction, module }, args.get("guard-type") orelse "transaction") orelse return error.InvalidSafeGuardType else .transaction;
     const caps = account.version.capabilities();
-    const method = if (fallback) "setFallbackHandler" else if (guard == .module) "setModuleGuard" else "setGuard";
+    const method = if (fallback) p.set_fallback else if (guard == .module) p.set_module_guard else p.set_guard;
     if (!(if (fallback) caps.fallback_handler else if (guard == .module) caps.module_guard else caps.transaction_guard)) return error.UnsupportedSafeCapability;
     const address = if (!set) 0 else if (fallback and c.eq(u8, rest[0], "default")) blk: {
         const book = try store.Registry.load(a);
@@ -213,13 +207,10 @@ fn extensions(remote: *p.Remote, account: p.Account, args: *Args, category: Comm
         break :blk handler.address;
     } else try p.member(try p.address(rest[0]), if (fallback) account.address else 0);
     if (address != 0) _ = try remote.codeHash(address);
-    const result = try intents.Intent.prepare(remote, account, args, try selfCall(a, account, .{ .name = method, .inputs = &.{"address"} }, &.{try p.addr(a, address)}));
+    const result = try intents.Intent.prepare(remote, account, args, try selfCall(a, account, method, &.{try p.addr(a, address)}));
     try remote.canonical();
     return result;
 }
-
-const enable_module: p.Function = .{ .name = "enableModule", .inputs = &.{"address"} };
-const disable_module: p.Function = .{ .name = "disableModule", .inputs = &.{ "address", "address" } };
 
 fn modules(cast: *Cast, remote: *p.Remote, account: p.Account, args: *Args, verb: []const u8, rest: []const []const u8, dry: bool, report: *intents.Report) !c.Value {
     const action = std.meta.stringToEnum(enum { list, enabled, enable, disable, replace, simulate, execute }, verb) orelse return error.UnknownCommand;
@@ -247,15 +238,15 @@ fn modules(cast: *Cast, remote: *p.Remote, account: p.Account, args: *Args, verb
 
     const call = if (action == .enable) blk: {
         if (try account.moduleEnabled(remote, address)) return error.DuplicateSafeMember;
-        break :blk try selfCall(a, account, enable_module, &.{try p.addr(a, address)});
+        break :blk try selfCall(a, account, p.enable_module, &.{try p.addr(a, address)});
     } else blk: {
         const list = try account.modules(remote);
         const previous = try p.predecessor(list, address);
-        const disable = try selfCall(a, account, disable_module, &.{ try p.addr(a, previous), try p.addr(a, address) });
+        const disable = try selfCall(a, account, p.disable_module, &.{ try p.addr(a, previous), try p.addr(a, address) });
         if (action == .disable) break :blk disable;
         const replacement = try p.member(try p.address(rest[1]), 0);
         if (std.mem.indexOfScalar(p.Address, list, replacement) != null) return error.DuplicateSafeMember;
-        const enable = try selfCall(a, account, enable_module, &.{try p.addr(a, replacement)});
+        const enable = try selfCall(a, account, p.enable_module, &.{try p.addr(a, replacement)});
         break :blk try batch(remote, account, args, &.{ disable, enable });
     };
     const result = try intents.Intent.prepare(remote, account, args, call);
@@ -382,8 +373,7 @@ fn batch(remote: *p.Remote, account: p.Account, args: *Args, calls: []const inte
         }
         break :blk try findHelper(remote, account, book, .multi_send, &releases) orelse return error.SafeDeploymentNotFound;
     };
-    const method: p.Function = .{ .name = "multiSend", .inputs = &.{"bytes"} };
-    return .{ .to = contract.address, .operation = .delegatecall, .data = try method.data(a, &.{.{ .string = try abi.hex(a, serialized.written()) }}) };
+    return .{ .to = contract.address, .operation = .delegatecall, .data = try p.multi_send.data(a, &.{.{ .string = try abi.hex(a, serialized.written()) }}) };
 }
 
 fn messages(cast: *Cast, remote: *p.Remote, account: p.Account, args: *Args, verb: []const u8, rest: []const []const u8, dry: bool) !c.Value {

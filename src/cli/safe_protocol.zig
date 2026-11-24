@@ -181,6 +181,17 @@ pub const nonce_call: Function = .{ .name = "nonce", .outputs = &.{"uint256"} };
 pub const modules_call: Function = .{ .name = "getModules", .outputs = &.{"address[]"} };
 pub const modules_page: Function = .{ .name = "getModulesPaginated", .inputs = &.{ "address", "uint256" }, .outputs = &.{ "address[]", "address" } };
 pub const module_enabled: Function = .{ .name = "isModuleEnabled", .inputs = &.{"address"}, .outputs = &.{"bool"} };
+pub const add_owner: Function = .{ .name = "addOwnerWithThreshold", .inputs = &.{ "address", "uint256" } };
+pub const remove_owner: Function = .{ .name = "removeOwner", .inputs = &.{ "address", "address", "uint256" } };
+pub const swap_owner: Function = .{ .name = "swapOwner", .inputs = &.{ "address", "address", "address" } };
+pub const change_threshold: Function = .{ .name = "changeThreshold", .inputs = &.{"uint256"} };
+pub const enable_module: Function = .{ .name = "enableModule", .inputs = &.{"address"} };
+pub const disable_module: Function = .{ .name = "disableModule", .inputs = &.{ "address", "address" } };
+pub const set_guard: Function = .{ .name = "setGuard", .inputs = &.{"address"} };
+pub const set_module_guard: Function = .{ .name = "setModuleGuard", .inputs = &.{"address"} };
+pub const set_fallback: Function = .{ .name = "setFallbackHandler", .inputs = &.{"address"} };
+pub const multi_send: Function = .{ .name = "multiSend", .inputs = &.{"bytes"} };
+
 pub const fallback_slot = storageSlot("fallback_manager.handler.address");
 pub const guard_slot = storageSlot("guard_manager.guard.address");
 pub const module_guard_slot = storageSlot("module_manager.module_guard.address");
