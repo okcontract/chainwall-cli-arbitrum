@@ -2,8 +2,7 @@
 title: "Chainwall CLI user manual"
 author: "© OKcontract Labs, All rights reserved."
 hotnotes:
-  logo: note:C8B1F59F-F7D7-4657-8097-BC12AD841564
-  footer: "Page **%p** of %n ✧ *Confidential until public release*"
+  footer: "Page **%p** of %n"
   style: preview-avenir-notes
   pdf:
     paper: a4
@@ -12,21 +11,22 @@ hotnotes:
     bibliographySize: 85%
     newPageBeforeSections: false
     columns: 1
-    logoHeight: 26
 ---
 # Chainwall CLI user manual
 
 For completion, diagnostics, and native compilation while editing `.ls` files, see the
 companion [Lambdascript editor guide](LSP.md) for `chainwall-lsp`.
 
-For `chainwall` 0.3.2. This manual is for people using a distributed binary.
+For `chainwall` 0.4.0. This manual is for people using a distributed binary.
 The examples use installed commands and ordinary files.
 
 Chainwall manages who may perform onchain actions, which contracts and tokens those
 actions may use, and which approvals or delays they require.
 The `chainwall` command connects to an existing Chainwall Registry, manages its
 configuration, compiles interaction programs, and keeps a local view of Registry data
-and encrypted operation proposals.
+and encrypted operation proposals. To deploy a Safe or review a Safe transaction
+without a Registry, see
+[Use a regular Safe](#use-a-regular-safe).
 
 ## Contents
 
@@ -38,6 +38,7 @@ and encrypted operation proposals.
 6. [Find commands and supply arguments](#6-find-commands-and-supply-arguments)
 7. [Users, groups, and policies](#7-users-groups-and-policies)
 8. [Accounts, Safes, and administrative authority](#8-accounts-safes-and-administrative-authority)
+   - [Use a regular Safe](#use-a-regular-safe)
 9. [Organizations, contracts, and tokens](#9-organizations-contracts-and-tokens)
 10. [Write Lambdascript files](#10-write-lambdascript-files)
 11. [ABIs and offline compilation](#11-abis-and-offline-compilation)
@@ -1336,6 +1337,90 @@ Without preservation, the optional OKModule follows the same single-owner defaul
 `--module`/`--no-module` switches as creation.
 Changes to the configuration or Safe nonce require new signatures.
 `--dry-run` previews the import transaction or signing request.
+
+### Use a regular Safe
+
+For a regular Safe, select its chain and RPC endpoint. You can deploy, inspect,
+fund, and maintain the Safe directly without a Chainwall Registry. For the
+deployment options and release support, see [Regular Safes](CLI.md#regular-safes).
+
+Use `safe` as a shorthand by adding this line to `~/.zshrc` or `~/.bashrc`.
+Enter it at the prompt to use it in the current shell.
+
+```sh
+alias safe='chainwall safes'
+```
+
+In fish, run `alias --save safe 'chainwall safes'`. Try `safe versions` to see
+the supported releases, or `safe show "$SAFE"` to read the Safe's owners,
+threshold, and extensions. Use `safe tx --help` for the transaction commands.
+
+#### Share and simulate a Safe transaction
+
+For a two-of-two Safe, prepare a transfer once. Set `SAFE` and `RECIPIENT` to
+their addresses and select the same chain on every machine.
+
+```sh
+safe tx prepare "$SAFE" "$RECIPIENT" --value 0.01ether --out intent.json
+```
+
+Send `intent.json` as a file attachment in Telegram, WhatsApp, or your team's
+usual chat. Each owner can check it with their own RPC before connecting a wallet.
+
+```sh
+safe tx review intent.json --out review.json
+```
+
+Check the recipient against your payment instructions and the value against
+the intended `0.01` (`10000000000000000` wei). Check the chain, Safe address,
+nonce, and refund. Compare the **transaction hash** with the other owners.
+The CLI computes it from the signed fields and checks it against the Safe at
+the displayed block. On Safe releases before 1.3.0, compare the chain separately
+because the signature omits the chain ID.
+
+For a contract call, inspect the method and its arguments. A token approval
+can grant a spender access to funds without moving any tokens today. An
+official MultiSend batch lists its calls in execution order. For a custom
+contract, supply an ABI you trust for that address, for example
+`safe tx review intent.json --abi "$VAULT=vault-abi.json"`. Use `--json` for
+the full calldata. A decoded method describes the request. Execution also
+depends on the target's code and state.
+
+Each owner signs with the hash from **their own** review and sends back their
+signature file. The CLI stops if the intent changes to a different hash.
+
+```sh
+# Alice runs this on her machine after checking her review.
+safe tx sign intent.json --account alice \
+  --expect-hash "$(jq -r .transactionHash review.json)" --out alice.signature.json
+
+# Bob runs the review and signs on his machine.
+safe tx review intent.json --out bob.review.json
+safe tx sign intent.json --account bob \
+  --expect-hash "$(jq -r .transactionHash bob.review.json)" --out bob.signature.json
+```
+
+Collect enough signatures to meet the Safe's threshold. Put the returned
+objects in one JSON array, for example with `jq`. Set `RELAYER` to the
+address of the wallet that will submit the transaction. The owners and relayer
+can complete this exchange without the Safe Transaction Service.
+
+```sh
+jq -s . alice.signature.json bob.signature.json > signatures.json
+safe tx simulate intent.json --signatures-file signatures.json --from "$RELAYER"
+```
+
+Simulation checks the signed call against the current Safe state without the
+relayer's key or a broadcast. It returns the prepared transaction with
+`receipt: null`. Add `--estimate` for a gas and fee breakdown. After reviewing
+the result, submit with the relayer's wallet.
+
+```sh
+safe tx execute intent.json --signatures-file signatures.json --account relayer
+```
+
+If another transaction uses the intent's Safe nonce first, prepare a new intent
+and collect fresh signatures.
 
 ### Capabilities
 
@@ -3564,6 +3649,8 @@ for exact ABI argument types.
 | `chainwall policies get ID` | Read criteria and optional policy program. |
 | `chainwall accounts list` | List Registry-managed accounts. |
 | `chainwall safes list` | List Registry-managed Safes. |
+| `chainwall safes show SAFE` | Read the owners, nonce, and extensions of a regular Safe. |
+| `chainwall safes tx simulate INTENT.json --signatures-file FILE --from ADDRESS` | Simulate a signed Safe transaction from its intended relayer. |
 | `chainwall orgs list` | List organizations. |
 | `chainwall contracts list` | List contract catalog entries. |
 | `chainwall tokens list` | List token catalog entries. |

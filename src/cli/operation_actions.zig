@@ -4,6 +4,7 @@ const abi = @import("abi_codec.zig");
 const operations = @import("operations.zig");
 const Client = @import("contract_client.zig").Client;
 const safe_tx = @import("safe_transactions.zig");
+const safe_protocol = @import("safe_protocol.zig");
 const Args = @import("args.zig").Args;
 const rpc = @import("rpc.zig");
 const modules = @import("module_execution.zig");
@@ -216,7 +217,7 @@ pub fn execute(client: Client, args: *Args, file: []const u8, verb: []const u8, 
     if (out) |path| try c.write(cast.io, path, try c.encode(a, output), true);
     if (!dry) {
         // Safe can return a successful outer receipt with ExecutionFailure.
-        try safe_tx.verifySuccess(a, client.cat, result, account, tx_hash);
+        try safe_tx.verifySuccess(a, result, try safe_protocol.address(account), try c.number(a, tx_hash), .either);
     }
     return output;
 }

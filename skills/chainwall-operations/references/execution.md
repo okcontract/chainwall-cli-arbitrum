@@ -1,5 +1,28 @@
 # Propose, approve, and execute
 
+## Regular Safe transactions
+
+Select the Safe's chain and RPC endpoint in the profile. Run
+`chainwall safes show "$SAFE"` to check its owners, threshold, and nonce.
+Prepare a transfer with `chainwall safes tx prepare "$SAFE" "$RECIPIENT"
+--value "$AMOUNT" --out intent.json`, using an explicit unit such as `0.01ether`.
+Each owner reviews the same intent with their own RPC endpoint.
+
+```sh
+chainwall safes tx review intent.json --out review.json
+chainwall safes tx sign intent.json --account "$OWNER_ACCOUNT" \
+  --expect-hash "$(jq -r .transactionHash review.json)" --out owner.signature.json
+```
+
+Before signing, check the chain, Safe, recipient, value, calls, refund terms,
+nonce, and hash against the intended action. Collect the owners' signature
+objects in a JSON array. Simulate with `chainwall safes tx simulate intent.json
+--signatures-file signatures.json --from "$RELAYER"`. The installed manual's
+“Share and simulate a Safe transaction” section covers file exchange and
+submission.
+
+## Managed vault operations
+
 Resolve the intended Registry, Interact, managed vault, interaction and policy
 from live configuration. Read the installed interaction and policy, admission,
 pause and terms state. Select an actor with the needed execution capability.

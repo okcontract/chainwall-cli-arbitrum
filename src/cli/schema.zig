@@ -163,6 +163,32 @@ pub const options = [_]Option{
     .{ .name = "no-module" },
     .{ .name = "no-module-check" },
     .{ .name = "preserve-extensions" },
+    .{ .name = "safe-version", .argument = .choice, .choices = "0.1.0 1.0.0 1.1.0 1.1.1 1.2.0 1.3.0 1.4.0 1.4.1 1.5.0" },
+    .{ .name = "safe-deployment", .argument = .choice, .choices = "canonical eip155 zksync" },
+    .{ .name = "safe-variant", .argument = .choice, .choices = "l1 l2 chain-aware" },
+    .{ .name = "chain-specific" },
+    .{ .name = "deployment-events" },
+    .{ .name = "proxy-factory", .argument = .text },
+    .{ .name = "proxy-factory-code-hash", .argument = .text },
+    .{ .name = "safe-singleton", .argument = .text },
+    .{ .name = "safe-singleton-code-hash", .argument = .text },
+    .{ .name = "fallback-handler", .argument = .text },
+    .{ .name = "guard-type", .argument = .choice, .choices = "transaction module" },
+    .{ .name = "helper", .argument = .text },
+    .{ .name = "helper-code-hash", .argument = .text },
+    .{ .name = "expect-hash", .argument = .text },
+    .{ .name = "safe-nonce", .argument = .text },
+    .{ .name = "safe-tx-gas", .argument = .text },
+    .{ .name = "safe-base-gas", .argument = .text },
+    .{ .name = "safe-gas-price", .argument = .text },
+    .{ .name = "safe-gas-token", .argument = .text },
+    .{ .name = "safe-refund-receiver", .argument = .text },
+    .{ .name = "operation", .argument = .choice, .choices = "call delegatecall create" },
+    .{ .name = "data", .argument = .text },
+    .{ .name = "return-data" },
+    .{ .name = "signature", .argument = .text },
+    .{ .name = "message-hash" },
+    .{ .name = "with-fallback-handler" },
 };
 pub fn option(name: []const u8) Option {
     for (options) |value| if (c.eq(u8, value.name, name)) return value;
@@ -174,6 +200,12 @@ pub const config_keys = "chain rpc_url instance account keystore password_file e
 pub const chains = "ethereum mainnet base arbitrum optimism polygon bsc avalanche gnosis sepolia base-sepolia anvil localhost";
 pub const datasets = "users groups policies orgs contracts tokens interactions safes accounts labels timelocks";
 pub const Command = struct { path: []const u8, description: []const u8 };
+const safe_commands = @import("safe_commands.zig");
+const safe_paths = blk: {
+    var entries: [safe_commands.verbs.len]Command = undefined;
+    for (safe_commands.verbs, &entries) |verb, *entry| entry.* = .{ .path = verb.path, .description = verb.description };
+    break :blk entries;
+};
 pub const commands = [_]Command{
     .{ .path = "doctor", .description = "Check local Foundry versions and command compatibility" },
     .{ .path = "schemas", .description = "List, export, template or validate JSON input schemas" },
@@ -334,7 +366,7 @@ pub const commands = [_]Command{
     .{ .path = "completions watch", .description = "Refresh public completion data in the background" },
     .{ .path = "completions lock", .description = "Stop the completion session" },
     .{ .path = "completions status", .description = "Inspect the completion session" },
-};
+} ++ safe_paths;
 
 pub fn contains(list: []const u8, value: []const u8) bool {
     var words = std.mem.tokenizeScalar(u8, list, ' ');

@@ -4,6 +4,7 @@ const schema = @import("schema.zig");
 const config = @import("config.zig");
 const contracts = @import("contracts.zig");
 const help = @import("help.zig");
+const safe_commands = @import("safe_commands.zig");
 const labels = @import("labels.zig");
 const session = @import("completion_session.zig");
 
@@ -75,6 +76,19 @@ pub const Context = struct {
     }
     fn optionValue(ctx: *Context, name: []const u8) !void {
         const spec = schema.option(name);
+        if (safe_commands.find(ctx.positional.items)) |match| {
+            for (match.verb.options) |row| {
+                const end = std.mem.indexOfAny(u8, row[0], " ,") orelse row[0].len;
+                if (!c.eq(u8, row[0][2..end], name)) continue;
+                const argument = row[0][end..];
+                if (spec.argument == .choice and std.mem.indexOfScalar(u8, argument, '|') != null) {
+                    var choices = std.mem.tokenizeAny(u8, argument, " |");
+                    while (choices.next()) |choice| try ctx.add(choice, "Value");
+                    return;
+                }
+                break;
+            } else return;
+        }
         if (c.eq(u8, name, "abi")) {
             if (std.mem.indexOfScalar(u8, ctx.current, '=')) |at| {
                 ctx.prefix = try std.mem.concat(ctx.a, u8, &.{ ctx.prefix, ctx.current[0 .. at + 1] });
@@ -82,9 +96,18 @@ pub const Context = struct {
                 return ctx.files(false);
             }
             const entries = session.entries(ctx.a, ctx.io, try ctx.selection()) catch return;
-            for (entries) |entry| if (schema.contains("contracts tokens", entry.kind) and entry.org != null and entry.name != null) {
-                try ctx.add(try ctx.a.print("{s}/{s}=", .{ entry.org.?, entry.name.? }), "Target ABI file");
-            };
+            const path = ctx.positional.items;
+            const needs_address = path.len > 0 and schema.contains("safes transactions", path[0]);
+            for (entries) |entry| {
+                if (!schema.contains("contracts tokens", entry.kind)) continue;
+                if (needs_address) {
+                    const address = entry.address orelse continue;
+                    c.address(address) catch continue;
+                    try ctx.add(try ctx.a.print("{s}=", .{address}), entry.label);
+                } else if (entry.org != null and entry.name != null) {
+                    try ctx.add(try ctx.a.print("{s}/{s}=", .{ entry.org.?, entry.name.? }), "Target ABI file");
+                }
+            }
             return;
         }
         if (c.eq(u8, name, "id")) return ctx.entities("interactions", "bytes32");
@@ -148,6 +171,7 @@ pub const Context = struct {
                 ctx.current = ctx.current[at + 1 ..];
                 return ctx.optionValue(name);
             };
+            if (safe_commands.find(p)) |match| return ctx.flags(match.verb.options);
             try ctx.flags(&help.global_options);
             if (p.len > 0) if (try help.commandPage(ctx.a, p)) |page| try ctx.flags(page.options);
             if (try ctx.method()) |m| {
@@ -210,6 +234,14 @@ pub const Context = struct {
             }
         }
         if (p.len == 2 and schema.contains("accounts safes", p[0]) and schema.contains("assets activity", p[1])) return ctx.entities(p[0], "address");
+        if (@import("safe_actions.zig").command(p)) |safe_command| {
+            if (p.len == 2 and (safe_command == .show or safe_command == .deposit or safe_command == .migrate)) return ctx.entities("safes", "address");
+            if (p.len == 3 and safe_command == .migrate) return ctx.words(schema.option("safe-version").choices, "Safe version");
+            if (p.len == 3 and safe_command == .tx and schema.contains("review sign approve simulate execute", p[2])) return ctx.files(false);
+            if (p.len == 3 and schema.contains("owners threshold guards modules fallback tx messages", p[1])) return ctx.entities("safes", "address");
+            if (p.len == 4 and safe_command == .tx and c.eq(u8, p[2], "batch")) return ctx.files(false);
+            if (p.len >= 4 and (schema.contains("owners guards modules fallback", p[1]) or (safe_command == .tx and c.eq(u8, p[2], "prepare")))) return ctx.entities(null, "address");
+        }
         if (c.eq(u8, p[0], "config") and p.len == 2 and schema.contains("get set unset", p[1])) return ctx.words(schema.config_keys, "Profile setting");
         if (c.eq(u8, p[0], "config") and p.len == 3 and c.eq(u8, p[1], "set") and schema.contains("chain kv_chain", p[2])) return ctx.words(schema.chains, "Chain");
         if (p.len == 3 and c.eq(u8, p[0], "terms") and c.eq(u8, p[1], "governor") and schema.contains("queue execute", p[2])) return ctx.files(false);

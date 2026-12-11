@@ -3,6 +3,7 @@ const c = @import("common.zig");
 pub const Context = struct {
     json: bool = false,
     command: []const u8 = "chainwall",
+    message: ?[]const u8 = null,
     field: ?[]const u8 = null,
     detail: ?[]const u8 = null,
     log: ?[]const u8 = null,

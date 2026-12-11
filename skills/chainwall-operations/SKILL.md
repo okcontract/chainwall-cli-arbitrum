@@ -1,6 +1,6 @@
 ---
 name: chainwall-operations
-description: Set up and operate Chainwall vaults, Safes, and onchain automation on Arbitrum through the native CLI. Use for tenant onboarding, holdings reports, Lambdascript interactions, approval policies, execution, and operational recovery.
+description: Set up and operate Chainwall vaults and onchain automation on Arbitrum, and manage regular Safes on their selected chain. Use for tenant onboarding, holdings reports, Lambdascript interactions, approval policies, Safe transaction review, execution, and recovery.
 ---
 
 # Operate Chainwall
@@ -11,16 +11,18 @@ an installed binary.
 
 ## Establish the task
 
-Identify the requested outcome, chain, Registry, managed vault, authorized
-actor, and whether the user wants preparation, simulation, or execution. Reuse
+Identify the requested outcome, chain, authorized actor, and whether the user
+wants preparation, simulation, or execution. For a managed vault, identify
+its Registry. For a regular Safe, identify the Safe and its RPC endpoint. Reuse
 existing configuration and authorization. Ask only for missing information that
 blocks the next step. Setup work does not authorize unrelated asset movements,
 new administrators, terms acceptance, or recurring jobs.
 
 Start with `chainwall --version`, `chainwall --help`, and `chainwall config show`.
-Confirm Arbitrum One (chain ID `42161`) and the intended Registry in the selected
-profile. Use explicit profiles for separate tenants and preserve existing
-configuration; use `CHAINWALL_CONFIG_DIR` for an isolated project when needed.
+For Chainwall tenant workflows, confirm Arbitrum One (chain ID `42161`) and the
+intended Registry in the selected profile. Use explicit profiles for separate
+tenants and preserve existing configuration. Use `CHAINWALL_CONFIG_DIR` for an
+isolated project when needed.
 All relative reference and asset paths below are relative to this skill folder,
 not the working directory.
 
@@ -31,8 +33,10 @@ not the working directory.
 - Writing, importing, analyzing, or publishing interactions and policies: read
   [authoring.md](references/authoring.md). It includes editable transfer and
   spending-policy templates.
-- Proposing, approving, simulating, or executing an operation, including Safe
-  owner signatures: read [execution.md](references/execution.md).
+- For transaction review and signatures on a regular Safe, see
+  [Regular Safe transactions](references/execution.md#regular-safe-transactions).
+  For proposals and execution on a managed vault, see the
+  [execution guide](references/execution.md).
 - Portfolio reporting, unattended operation, journal sharing, passkeys,
   recovery, or upgrades: read [operations.md](references/operations.md).
 

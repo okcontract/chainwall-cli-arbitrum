@@ -19,6 +19,9 @@ of the Chainwall contracts. Dependency license copies are included in `LICENSES/
   [`54a8027afb25ccebcd602ba76494b2c7d4d9f9ed`](https://github.com/OpenZeppelin/openzeppelin-contracts/tree/54a8027afb25ccebcd602ba76494b2c7d4d9f9ed).
 - Safe contracts: LGPL-3.0, at revision
   [`dc437e8fba8b4805d76bcbd1c668c9fd3d1e83be`](https://github.com/safe-global/safe-contracts/tree/dc437e8fba8b4805d76bcbd1c668c9fd3d1e83be).
+- Safe deployment records: MIT, from
+  [`safe-deployments v1.37.67`](https://github.com/safe-global/safe-deployments/tree/v1.37.67/src/assets).
+  See [license](LICENSES/safe-deployments-MIT.txt).
 
 The GPLv3 text incorporated by LGPLv3, and referenced as the Change License, is
 included in `LICENSES/GPL-3.0-only.txt`.

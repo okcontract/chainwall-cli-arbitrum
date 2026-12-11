@@ -28,6 +28,24 @@ pub fn validate(a: c.A, catalog: c.Value) !void {
     }
 }
 
+pub const Abis = std.StringHashMapUnmanaged(c.Value);
+
+pub fn localAbis(a: c.A, io: std.Io, args: *@import("args.zig").Args) !Abis {
+    var abis: Abis = .empty;
+    for (args.options) |*option| if (c.eq(u8, option.key, "abi") and !option.used) {
+        option.used = true;
+        const at = std.mem.indexOfScalar(u8, option.value, '=') orelse return error.AbiRequiresTargetAndFile;
+        const address = try std.ascii.allocLowerString(a, option.value[0..at]);
+        try c.address(address);
+        if (abis.contains(address)) return error.DuplicateAbiTarget;
+        const file = try @import("json_schema.zig").read(a, io, "abi-document", option.value[at + 1 ..]);
+        const value = c.field(file, "abi") orelse file;
+        try validate(a, value);
+        try abis.put(a, address, value);
+    };
+    return abis;
+}
+
 /// Selectors alone are not identities. Preserve collisions and malformed data
 /// as undecoded input instead of choosing a plausible ABI arbitrarily.
 pub fn call(a: c.A, catalog: c.Value, input: []const u8) !c.Value {

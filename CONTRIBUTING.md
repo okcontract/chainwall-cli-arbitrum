@@ -23,8 +23,8 @@ modes, including 2,000 deterministic generated cases. The model uses wrapping
 uint256 arithmetic and checked uint512 ratio intermediates. It rejects unsupported
 opcodes and oversized products explicitly. This complements golden bytecode
 fixtures; it does not claim equivalence with every deployed VM instruction.
-See [test/README.md](test/README.md) for corpus inputs, stable generator seeds,
-expected-result origins and the explicit candidate-generation workflow.
+The source repository documents corpus inputs, generator seeds, expected results,
+and how to generate a candidate fixture file. [Compiler fixture guide](https://github.com/okcontract/chainwall-cli-arbitrum/blob/main/test/README.md)
 
 `zig build test-lsp` launches the installed-shape LSP executable over framed stdio,
 using temporary workspaces. It checks protocol lifecycle, editor requests, push
@@ -35,6 +35,8 @@ Release validation uses `zig build test -Doptimize=safe` and `zig build smoke
 `zig build smoke -Dcli=false -Dlsp=false --prefix zig-out/compiler-only`.
 `zig build package -Doptimize=safe` writes a versioned target-specific archive
 under `zig-out/packages/`, including binaries, documentation and license notices.
+Release binaries can contain the checkout path in debug information. Build
+distributable archives in CI or in a checkout with a path suitable for publication.
 Use a fresh prefix when changing the CLI/LSP selection to avoid stale files.
 `zig build test-package` uses `zig fetch` to produce the manifest-filtered source
 archive, extracts it, and runs default installation smoke checks from that source.
@@ -55,7 +57,10 @@ and completion choices come from `schema.zig`; add commands there when extending
 the execution surface, and keep command-level envelope tests in sync.
 Review updates to bundled protocol data in `src/cli/artifacts/` together with
 their associated ABIs, deployment bytecode, runtime hashes, and license notices.
-Keep factory defaults limited to Arbitrum One (chain ID `42161`).
+Keep Chainwall factory defaults limited to Arbitrum One (chain ID `42161`).
+Regular Safe operations use the separate `safe-deployments.json` registry.
+When updating it, check chain membership, deployment addresses, and runtime
+code hashes against the upstream version recorded in the third-party notices.
 
 Contributions are governed by [LICENSE](LICENSE), including its Additional Use
 Grant and eventual GPLv3 conversion. Preserve third-party notices and only

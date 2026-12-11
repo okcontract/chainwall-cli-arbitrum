@@ -188,6 +188,18 @@ fn matchesPattern(pattern: []const u8, input: []const u8) !bool {
         for (input[2..]) |ch| if (!std.ascii.isHex(ch)) return false;
         return true;
     }
+    const operation_patterns = [_]struct { pattern: []const u8, prefix: []const u8, maximum: u8 }{
+        .{ .pattern = "^0*[0-1]$", .prefix = "", .maximum = '1' },
+        .{ .pattern = "^0x0*[0-1]$", .prefix = "0x", .maximum = '1' },
+        .{ .pattern = "^0*[0-2]$", .prefix = "", .maximum = '2' },
+        .{ .pattern = "^0x0*[0-2]$", .prefix = "0x", .maximum = '2' },
+    };
+    for (operation_patterns) |rule| {
+        if (!c.eq(u8, pattern, rule.pattern)) continue;
+        if (!std.mem.startsWith(u8, input, rule.prefix) or input.len == rule.prefix.len) return false;
+        const last = input[input.len - 1];
+        return last >= '0' and last <= rule.maximum and std.mem.trimStart(u8, input[rule.prefix.len .. input.len - 1], "0").len == 0;
+    }
     const negative = c.eq(u8, pattern, "^-[0-9]+$");
     if (!negative and !c.eq(u8, pattern, "^[0-9]+$")) return error.UnsupportedSchemaPattern;
     if (input.len == 0 or (negative and (input.len == 1 or input[0] != '-'))) return false;
@@ -279,4 +291,24 @@ test "schemas reject nested typos, unsafe JSON integers, and malformed signature
     try std.testing.expect(!try v.check(try v.schema("safe-signatures"), try c.parse(a, "[]")));
     try std.testing.expect(try v.check(try v.schema("facet-choices"), try c.parse(a, "{\"0x12345678\":{\"kind\":\"remove\"}}")));
     try std.testing.expect(!try v.check(try v.schema("facet-choices"), try c.parse(a, "{\"secret\":{\"kind\":\"remove\"}}")));
+}
+
+test "Safe schemas distinguish batch operations from standalone CREATE" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var validator = try Validator.init(a);
+    const call = "{\"to\":\"0x0000000000000000000000000000000000000010\",\"value\":0,\"data\":\"0x\",\"operation\":";
+    for ([_][]const u8{ "0", "1", "\"01\"", "\"0x01\"" }) |operation| {
+        const batch = try c.parse(a, try a.print("[{s}{s}}}]", .{ call, operation }));
+        try std.testing.expect(try validator.check(try validator.schema("safe-batch"), batch));
+    }
+    for ([_][]const u8{ "2", "3", "\"02\"", "\"0x03\"" }) |operation| {
+        const input = try a.print("{s}{s}}}", .{ call, operation });
+        const batch = try c.parse(a, try a.print("[{s}]", .{input}));
+        try std.testing.expect(!try validator.check(try validator.schema("safe-batch"), batch));
+        try std.testing.expectEqualStrings("/0/operation", validator.failure.?.path);
+        const create = c.eq(u8, operation, "2") or c.eq(u8, operation, "\"02\"");
+        try std.testing.expectEqual(create, try validator.check(try validator.schema("safe-call"), try c.parse(a, input)));
+    }
 }

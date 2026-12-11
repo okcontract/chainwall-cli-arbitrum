@@ -24,6 +24,9 @@ const completions = @import("completions.zig");
 const completion_session = @import("completion_session.zig");
 const json_schema = @import("json_schema.zig");
 const json_inputs = @import("json_inputs.zig");
+const safe_intents = @import("safe_intents.zig");
+const safe_actions = @import("safe_actions.zig");
+const safe_commands = @import("safe_commands.zig");
 
 const help = @import("help.zig");
 
@@ -190,7 +193,13 @@ const App = struct {
                 if (c.field(prepared, "transaction") != null) try prepared.object.put(app.a, "transaction", tx) else prepared = tx;
             } else |_| {}
         }
-        const encoded = if (app.estimate) try c.encode(app.a, .{ .prepared = prepared, .estimate = try @import("transaction_fees.zig").estimate(&app.cast, prepared) }) else try c.encode(app.a, prepared);
+        return app.outputEncoded(try app.encodePrepared(prepared));
+    }
+    fn encodePrepared(app: *App, prepared: c.Value) ![]const u8 {
+        if (app.estimate) return c.encode(app.a, .{ .prepared = prepared, .estimate = try @import("transaction_fees.zig").estimate(&app.cast, prepared) });
+        return c.encode(app.a, prepared);
+    }
+    fn outputEncoded(app: *App, encoded: []const u8) !void {
         if (app.cast.journal) |journal| if (journal.path != null) {
             journal.result = try c.parse(app.a, encoded);
             try journal.flush();
@@ -200,6 +209,68 @@ const App = struct {
     }
     fn printJson(app: *App, encoded: []const u8) !void {
         try display.printJson(app.io, encoded, try app.colorEnabled());
+    }
+    fn safeCommand(app: *App, command: safe_actions.Command) !void {
+        var out: safe_intents.Report = .{ .path = app.args.get("out") };
+        const operands = try app.a.dupe([]const u8, app.args.positional[2..]);
+        if (command == .tx and operands.len == 2) {
+            if (std.meta.stringToEnum(safe_intents.Action, operands[0])) |action| {
+                const outcome = try safe_intents.run(&app.cast, &app.args, action, operands[1], app.dry, &out, !app.json);
+                switch (outcome) {
+                    .review => |review| {
+                        if (app.json or out.path != null) {
+                            const encoded = try std.json.Stringify.valueAlloc(app.a, review, .{ .whitespace = .indent_2, .escape_unicode = true, .emit_null_optional_fields = false });
+                            if (out.path) |path| try c.write(app.io, path, encoded, false);
+                            if (app.json) return app.outputEncoded(encoded);
+                        }
+                        return c.print(app.io, "{s}", .{try review.text(app.a)});
+                    },
+                    .document => |doc| return app.safeDocument(&out, doc),
+                }
+            }
+        }
+        if (command == .versions or command == .deployments or command == .deploy) {
+            if (operands.len != 0) return error.WrongArgumentCount;
+        } else {
+            const address_index: usize = if (command == .show or command == .deposit or command == .migrate) 0 else 1;
+            if (operands.len > address_index) {
+                operands[address_index] = try app.reference("safes", operands[address_index], true);
+                const last_is_address = switch (command) {
+                    .owners, .modules, .guards, .fallback => true,
+                    .tx => c.eq(u8, operands[0], "prepare"),
+                    else => false,
+                };
+                if (last_is_address) for (operands[address_index + 1 ..]) |*value| {
+                    if (command == .fallback and c.eq(u8, value.*, "default")) continue;
+                    value.* = try app.reference(null, value.*, true);
+                };
+            }
+        }
+        for (app.args.options) |*option| {
+            if (option.used) continue;
+            if (command == .deploy and c.eq(u8, option.key, "owners")) {
+                var resolved: std.ArrayList([]const u8) = .empty;
+                var entries = std.mem.splitScalar(u8, option.value, ',');
+                while (entries.next()) |item| try resolved.append(app.a, try app.reference(null, c.trim(item), true));
+                option.value = try std.mem.join(app.a, ",", resolved.items);
+            } else if (@import("schema.zig").contains("safe-gas-token safe-refund-receiver helper proxy-factory safe-singleton", option.key)) {
+                option.value = try app.reference(null, option.value, true);
+            } else if (command == .deploy and c.eq(u8, option.key, "fallback-handler") and !@import("schema.zig").contains("none default", option.value)) {
+                option.value = try app.reference(null, option.value, true);
+            }
+        }
+        const report = switch (command) {
+            .versions => try safe_actions.versions(app.a, &app.args),
+            .deployments => try safe_actions.deployments(&app.cast, &app.args),
+            .deploy => try @import("safe_deploy.zig").run(&app.cast, &app.args, .{ .config = app.profile, .directory = app.dir, .name = app.profile_name }, app.dry, app.estimate, &out),
+            else => try safe_actions.run(&app.cast, &app.args, command, operands, app.dry, &out),
+        };
+        return app.safeDocument(&out, report);
+    }
+    fn safeDocument(app: *App, out: *safe_intents.Report, doc: c.Value) !void {
+        const encoded = try app.encodePrepared(doc);
+        try out.write(&app.cast, doc);
+        return app.outputEncoded(encoded);
     }
     fn logsCommand(app: *App, p: []const []const u8) !void {
         try app.args.finish();
@@ -1332,7 +1403,9 @@ const App = struct {
             if (!c.field(report, "ok").?.bool) return error.DependencyCheckFailed;
             return;
         }
+        const safe_command = safe_actions.command(p);
         const local_command = @import("schema.zig").contains("rpc config profile logs search id artifacts completions __completion-session status instances", p[0]) or
+            safe_command == .versions or safe_command == .deployments or safe_command == .deploy or
             (c.eq(u8, p[0], "accounts") and p.len == 1) or
             (p.len > 1 and c.eq(u8, p[0], "operations") and c.eq(u8, p[1], "list")) or
             (p.len > 1 and c.eq(u8, p[0], "transactions") and c.eq(u8, p[1], "list")) or
@@ -1356,6 +1429,7 @@ const App = struct {
             return completion_session.serve(app.a, app.io, app.selection(), ttl, refresh, args);
         }
         if (app.cast.from) |from| app.cast.from = try app.reference(null, from, true);
+        if (safe_command) |command| return app.safeCommand(command);
         for (app.args.options) |*option| if (!option.used and (c.eq(u8, option.key, "owner") or c.eq(u8, option.key, "safe"))) {
             option.value = try app.reference(if (c.eq(u8, option.key, "safe")) "safes" else null, option.value, true);
         };
@@ -1660,6 +1734,10 @@ fn requireEstimateCommand(cat: contracts.Catalog, p: []const []const u8) !void {
     if (p.len < 2) return error.EstimateNotApplicable;
     const group = p[0];
     const verb = p[1];
+    if (safe_actions.command(p) != null) {
+        if (safe_commands.find(p)) |match| if (match.verb.estimate) return;
+        return error.EstimateNotApplicable;
+    }
     const previews = [_][2][]const u8{
         .{ "operations", "propose execute simulate approve withdraw direct publish" },
         .{ "accounts", "create import fund" },
@@ -1693,7 +1771,7 @@ pub fn main(init: std.process.Init) void {
     defer arena.deinit();
     var failure: @import("errors.zig").Context = .{};
     start(init, arena.allocator(), &failure) catch |err| {
-        const message = (if (err == error.UnknownOption) failure.detail else null) orelse errorMessage(err) orelse @errorName(err);
+        const message = failure.message orelse (if (err == error.UnknownOption) failure.detail else null) orelse errorMessage(err) orelse @errorName(err);
         if (failure.json) {
             const encoded = failure.encode(arena.allocator(), err, message) catch "{\"schemaVersion\":1,\"ok\":false,\"error\":{\"code\":\"OutOfMemory\"}}";
             std.Io.File.stderr().writeStreamingAll(init.io, encoded) catch {};
@@ -1771,7 +1849,39 @@ fn errorMessage(err: anyerror) ?[]const u8 {
         error.DirectPolicyRequiresProposal => "This actor cannot satisfy the policy alone. Use operations propose to collect the required approvals.",
         error.DirectExecutionChanged => "Direct execution context or nonce changed. Rebuild the input and collect fresh signatures; no transaction was submitted.",
         error.DirectExecutionCannotUseProposal => "This payload already has an operation ID. Use operations execute for an existing proposal.",
-        error.SafeExecutionSimulationFailed => "The Safe returned ExecutionFailure during simulation. No transaction was submitted.",
+        error.SafeExecutionSimulationFailed => "Safe execution failed during simulation. No transaction was submitted.",
+        error.RpcExecutionOutOfGas => "The RPC simulation ran out of gas before returning a result.",
+        error.InsufficientSafeRelayBalance => "The relayer balance cannot cover the estimated gas at the selected fee cap.",
+        error.SafeAuthSubmissionUnsupported => "AuthAccount protocol routes require Chainwall targets. Select an EOA for regular Safe submissions and their previews.",
+        error.SafeExecutionFailed => "The receipt did not confirm successful execution inside the Safe. Inspect the transaction log and the current Safe nonce.",
+        error.UnsupportedSafeVersion => "Choose a released Safe version from chainwall safes versions.",
+        error.UnsupportedSafeCapability => "The selected Safe version lacks this operation. Inspect its capabilities with chainwall safes versions.",
+        error.SafeOwnersRequired => "Supply the initial owners with --owners OWNER,...",
+        error.SafeSaltRequired => "Supply an unsigned deployment salt nonce with --salt.",
+        error.SafeReplayChainsRequired => "Supply the replay destination chains with --chains CHAIN,...",
+        error.SafeSignaturesFileRequired => "Supply the owner signature array with --signatures-file SIGNATURES.json.",
+        error.SafeDeploymentPinsRequired => "Supply both the contract address and its runtime code hash.",
+        error.SafeDeploymentNotFound => "The deployment registry has no matching contract for this version, variant, and chain. Inspect safes deployments or supply explicit contract pins.",
+        error.SafeChainRpcRequired => "Configure the selected chain's endpoint in the profile's [rpc] table or pass --rpc-url with --chain.",
+        error.SafeCodeHashMismatch => "A contract's runtime bytecode differs from the selected Safe deployment record or explicit pin.",
+        error.SafePredictionMismatch => "The Safe address differs from the deterministic factory prediction.",
+        error.SafeMultichainAddressMismatch => "The requested chains do not share an identical Safe deployment. Compare the factory, singleton, initializer and resulting address.",
+        error.SafeDeploymentConfigurationMismatch => "The deployed address has a different singleton, owner order, threshold, or extension configuration.",
+        error.UnsupportedSafeMultichainDeployment => "Matching deployments require Safe 1.3.0 or later and a chain-independent salt.",
+        error.UnsupportedSafeReplay => "Replay requires a supported direct Safe factory call and its original plain or chain-aware initializer.",
+        error.SafeReviewHashMismatch => "The intent differs from the hash you reviewed. Run safes tx review and compare the chain, Safe address, and hash with the other owners.",
+        error.SafeNonceMismatch => "The intent's Safe nonce is stale or is ahead of the executable nonce. Inspect safes show for the current nonce.",
+        error.SafeMigrationRequiresZeroNonce => "The Safe 1.3.0 L2 migration must be the first Safe transaction, at nonce zero.",
+        error.AuthProtocolCallCannotCarryValue => "AuthAccount protocol calls carry zero native value. Select an EOA signer to send value.",
+        error.SafeChainMismatch => "Select the chain ID recorded in the Safe intent.",
+        error.SafeSignerNotOwner => "The selected signer is not a current owner of this Safe.",
+        error.SafeSignaturesBelowThreshold => "Collect signatures from enough current owners to meet the Safe threshold.",
+        error.InvalidSafeApprovalSignature => "Relay an on-chain approval from an address other than the approving owner.",
+        error.SafeHashNotApproved => "The owner has no on-chain approval for this Safe hash. Run safes tx approve with that owner.",
+        error.SafeLegacyContractSignature => "Supply an external contract signature using this release's legacy validation interface.",
+        error.SafeModuleNotEnabled => "The selected sender must be an enabled module of this Safe.",
+        error.SafeFallbackHandlerRequired => "Bytes32 EIP-1271 verification requires an installed fallback handler.",
+        error.InvalidSafeCreateCall => "Legacy Safe CREATE takes a zero destination, zero value, and nonempty initialization bytecode.",
         error.SafeModuleDisabled => "The Safe's optional OKModule is disabled. Inspect it with safes inspect ADDRESS, or use --via safe to collect owner signatures.",
         error.SafeModuleUnavailable => "No authorized tenant Safe factory provides an OKModule for this Safe. Inspect its registration and factory bindings.",
         error.AmbiguousSafeModule => "Authorized Safe factories disagree on this Safe's module. Resolve the factory configuration before signing.",
@@ -1814,6 +1924,7 @@ fn errorMessage(err: anyerror) ?[]const u8 {
         error.PriorityFeeExceedsMaximum => "The priority fee exceeds the maximum fee. Set --priority-fee at or below --max-fee.",
         error.MaxFeeBelowCurrentBaseFee => "The fee cap is below the selected block's base fee. Increase --max-fee or estimate again at a newer block.",
         error.GasLimitBelowEstimate => "The configured gas limit is below the RPC estimate. Review the request and increase --gas-limit.",
+        error.GasLimitExceedsChainLimit => "The selected block's transaction gas limit is below the requested or estimated gas.",
         error.ChainDoesNotSupportDynamicFees => "This chain's selected block has no base fee. Use --gas-price or --legacy for its fee model.",
         error.BundlerManagesFees => "UserOperation gas and fees are managed in the bundler approval flow. Omit EOA transaction fee options.",
         error.TransactionStillPending => "No successful confirmation was established before the wait ended. Inspect transactions track HASH or resume transactions wait HASH; no transaction was resubmitted.",
@@ -1978,8 +2089,31 @@ fn start(init: std.process.Init, a: c.A, failure: *@import("errors.zig").Context
         command_succeeded = true;
         return app.output(result);
     }
-    if (json_inputs.peek(args, "help") == null and json_inputs.peek(args, "version") == null) try json_inputs.preflight(&input_validator, init.io, args, app.cat);
     app.estimate = args.flag("estimate");
+    if (json_inputs.peek(args, "help") == null and json_inputs.peek(args, "version") == null) {
+        if (safe_actions.command(args.positional)) |command| {
+            safe_actions.requireInputs(command, args) catch |err| {
+                if (try help.commandPage(a, args.positional)) |page| {
+                    const usage = try std.mem.join(a, "\n       ", page.usage);
+                    failure.detail = try a.print("Usage: {s}\n", .{usage});
+                    if (!failure.json) try std.Io.File.stderr().writeStreamingAll(init.io, failure.detail.?);
+                }
+                if (err == error.WrongArgumentCount) failure.message = "Supply the arguments shown in the usage.";
+                return err;
+            };
+            if (app.estimate and app.cast.from == null and account == null and keystore == null and
+                execution.auth_profile == null)
+            {
+                if (unlocked) {
+                    failure.message = "Supply --from ADDRESS for the unlocked caller.";
+                    return error.UnlockedRequiresFrom;
+                }
+                failure.message = "Supply --from ADDRESS to estimate without a wallet key, or select a wallet with --account NAME.";
+                return error.SignerRequired;
+            }
+        }
+        try json_inputs.preflight(&input_validator, init.io, args, app.cat);
+    }
     app.dry = app.dry or app.estimate;
     app.cast.no_broadcast = app.dry;
     app.cast.fees = try @import("transaction_fees.zig").Options.parse(&args);
