@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.0 - 2026-12-11
+
+- Deploy, inspect, and fund regular Safes directly with `chainwall safes`.
+  Run `safes versions` to see the capabilities of nine Safe releases from
+  0.1.0 through 1.5.0.
+- Preview matching deployments on multiple chains or replay a confirmed
+  deployment. The CLI checks the predicted address on every destination
+  before submitting the first transaction.
+- Prepare owner, threshold, guard, module, fallback handler, and singleton
+  changes as transaction intents. Owners can exchange signature files and a
+  relayer can simulate or execute the signed transaction. The CLI also
+  supports Safe message signing and verification.
+- Review an intent before signing or approving it on chain. `safes tx review`
+  checks the hash against the Safe, displays the recipient, value, and refund
+  terms, and expands recognized MultiSend batches. Pass `--expect-hash`
+  to signing or approval to require the hash you reviewed.
+- Omit macOS extended attributes and AppleDouble files from release archives
+  built on a Mac, including Linux cross-builds.
+
 ## 0.3.2 - 2026-11-23
 
 - Explain RPC chain ID mismatches and decode contract reverts and Safe error

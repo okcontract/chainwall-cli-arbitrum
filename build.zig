@@ -66,7 +66,13 @@ pub fn build(b: *std.Build) void {
     source_package.has_side_effects = true;
     b.step("test-package", "Fetch, extract and build the manifest-filtered source package").dependOn(&source_package.step);
     const archive_name = b.fmt("chainwall-{s}-{s}.tar.gz", .{ release_version, target.result.zigTriple(b.allocator) catch @panic("OOM") });
-    const archive = b.addSystemCommand(&.{ "tar", "-czf" });
+    const archive = b.addSystemCommand(&.{"tar"});
+    if (b.graph.host.result.os.tag == .macos) {
+        // macOS tar can store file metadata in both AppleDouble entries and extended headers.
+        archive.setEnvironmentVariable("COPYFILE_DISABLE", "1");
+        archive.addArg("--no-xattrs");
+    }
+    archive.addArg("-czf");
     // The directory argument tracks the path, so always archive the current install tree.
     archive.has_side_effects = true;
     const archive_path = archive.addOutputFileArg2(archive_name, .{});

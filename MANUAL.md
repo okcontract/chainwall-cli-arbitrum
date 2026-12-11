@@ -2,8 +2,7 @@
 title: "Chainwall CLI user manual"
 author: "© OKcontract Labs, All rights reserved."
 hotnotes:
-  logo: note:C8B1F59F-F7D7-4657-8097-BC12AD841564
-  footer: "Page **%p** of %n ✧ *Confidential until public release*"
+  footer: "Page **%p** of %n"
   style: preview-avenir-notes
   pdf:
     paper: a4
@@ -12,21 +11,22 @@ hotnotes:
     bibliographySize: 85%
     newPageBeforeSections: false
     columns: 1
-    logoHeight: 26
 ---
 # Chainwall CLI user manual
 
 For completion, diagnostics, and native compilation while editing `.ls` files, see the
 companion [Lambdascript editor guide](LSP.md) for `chainwall-lsp`.
 
-For `chainwall` 0.3.2. This manual is for people using a distributed binary.
+For `chainwall` 0.4.0. This manual is for people using a distributed binary.
 The examples use installed commands and ordinary files.
 
 Chainwall manages who may perform onchain actions, which contracts and tokens those
 actions may use, and which approvals or delays they require.
 The `chainwall` command connects to an existing Chainwall Registry, manages its
 configuration, compiles interaction programs, and keeps a local view of Registry data
-and encrypted operation proposals.
+and encrypted operation proposals. To deploy a Safe or review a Safe transaction
+without a Registry, see
+[Use a regular Safe](#use-a-regular-safe).
 
 ## Contents
 

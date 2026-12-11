@@ -38,10 +38,21 @@ jobs:
       - run: zig build test-package
       - run: zig build package -Doptimize=safe --prefix zig-out/release
       - run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import tarfile
+
+          [archive] = Path("zig-out/release/packages").glob("*.tar.gz")
+          with tarfile.open(archive) as tar:
+              for member in tar:
+                  if any(part.startswith("._") for part in Path(member.name).parts) or any(".xattr." in key for key in member.pax_headers):
+                      raise SystemExit(f"Unexpected filesystem metadata in {member.name}")
+          PY
           mkdir -p zig-out/unpacked
           tar -xzf zig-out/release/packages/*.tar.gz -C zig-out/unpacked
           zig-out/unpacked/bin/chainwall --version
           zig-out/unpacked/bin/chainwall-lsp --version
+          zig-out/unpacked/bin/miniscript --version
   cross-build:
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -4,14 +4,13 @@
 safe for production use. Please contact us if you're interested in Chainwall using the
 form "Request Access" at [chainwall.org](https://chainwall.org).**
 
-Native tools for working with Chainwall Registry contracts, authoring interactions,
-and managing accounts on Arbitrum. The toolchain is written in Zig and includes
-a CLI, compiler, and language server. Select Arbitrum explicitly in your profile.
-Bundled Chainwall factory addresses are provided only for Arbitrum One (chain ID `42161`).
+Chainwall CLI 0.4.0 works with Chainwall Registry contracts, interactions, and
+managed accounts on Arbitrum. It also supports regular Safes directly on their
+selected chain. The toolchain is written in Zig.
 
 | Program | Purpose |
 | --- | --- |
-| `chainwall` | Registry, account, policy, and transaction CLI |
+| `chainwall` | Registry, managed account, policy, and regular Safe operations |
 | `chainwall-lsp` | Lambdascript language server |
 | `miniscript` | Compiler, assembler, disassembler, and decompiler |
 
@@ -39,6 +38,9 @@ externally hosted Chainwall approval app.
 
 ## Configure Arbitrum
 
+For Registry workflows, select Arbitrum One (chain ID `42161`) explicitly.
+The CLI includes Chainwall factory addresses for this chain.
+
 ```sh
 chainwall config set chain 42161
 chainwall config set rpc_url https://arb1.arbitrum.io/rpc
@@ -51,6 +53,23 @@ Replace `YOUR_REGISTRY_ADDRESS` with the Registry you intend to use. See the
 Production use is permitted with the original Chainwall contracts published by
 OKcontract Pte. Ltd., as specified in the license.
 
+## Use a regular Safe
+
+Regular Safe commands work without a Chainwall Registry. List supported Safe
+versions and bundled deployments offline, then inspect an existing Safe using
+its address and an RPC endpoint for its chain.
+
+```sh
+chainwall safes versions
+chainwall safes deployments --chain arbitrum
+chainwall safes show "$SAFE" --chain arbitrum --rpc-url "$RPC_URL"
+```
+
+Owners can prepare a transaction, review the recipient, value, and hash, then
+exchange signature files for a relayer to simulate and submit.
+See the [signing walkthrough](MANUAL.md#share-and-simulate-a-safe-transaction)
+and the [deployment and command reference](CLI.md#regular-safes).
+
 ## Documentation
 
 Run `chainwall doctor --json` to check local Foundry compatibility without a
@@ -61,7 +80,6 @@ local probes; this does not replace testing their signing workflows.
 
 - [Changelog](CHANGELOG.md)
 - [CLI manual](MANUAL.md) and [command/developer reference](CLI.md)
-- [Regular Safe walkthrough](MANUAL.md#use-a-regular-safe)
 - [Compiler and library](COMPILER.md)
 - [Language server reference](LSP.md)
 - [Contributing and testing](CONTRIBUTING.md)

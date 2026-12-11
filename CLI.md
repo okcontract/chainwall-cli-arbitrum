@@ -17,7 +17,8 @@ errors include both raw bytes and decoded fields.
 This document covers repository setup, implementation details, and development checks.
 For the companion `chainwall-lsp` binary and editor setup, see [LSP.md](LSP.md).
 
-`chainwall` manages Registry instances using a system-installed Foundry `cast`.
+`chainwall` manages Registry instances and works directly with regular Safes.
+Wallet and transaction commands use a system-installed Foundry `cast`.
 It compiles individual Lambdascript `.ls` files natively and needs no adjacent
 source tree or runtime package downloads.
 
@@ -628,8 +629,9 @@ Use `--chain-specific` for a chain-bound salt on 1.4+ and `--deployment-events`
 for extra factory events on 1.5+. For custom deployments, pass the address and
 runtime hash for each override using `--proxy-factory` with
 `--proxy-factory-code-hash` or `--safe-singleton` with
-`--safe-singleton-code-hash`. Safe 0.1.0 requires both pairs and uses CREATE
-without a salt.
+`--safe-singleton-code-hash`. Safe 0.1.0, 1.1.0, and 1.4.0 require both pairs
+because they have no bundled deployment records. Omit the salt for Safe 0.1.0,
+which uses CREATE.
 
 Run `safes versions` for the nine supported releases and their capabilities.
 Transaction guards require 1.3.0 or later, and module guards require 1.5.0.
