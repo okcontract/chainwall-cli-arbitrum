@@ -1,12 +1,9 @@
-# Chainwall CLI for Arbitrum
-
-**This repo contains preview software. It has not been audited, and is not considered
-safe for production use. Please contact us if you're interested in Chainwall using the
-form "Request Access" at [chainwall.org](https://chainwall.org).**
+# Chainwall CLI
 
 Chainwall CLI 0.4.0 works with Chainwall Registry contracts, interactions, and
-managed accounts on Arbitrum. It also supports regular Safes directly on their
-selected chain. The toolchain is written in Zig.
+managed accounts on Arbitrum One. Support for more chains is coming.
+You can also use regular Safes directly on their selected chain.
+The toolchain is written in Zig.
 
 | Program | Purpose |
 | --- | --- |
@@ -116,3 +113,5 @@ available; BUSL-1.1 is not an Open Source license before conversion.
 
 Third-party components retain their own licenses. See
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES/](LICENSES/).
+
+Use at your own risk. Always verify each transaction in your wallet before signing.
